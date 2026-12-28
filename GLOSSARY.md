@@ -21,11 +21,11 @@ _Avoid_: Project, folder, workspace
 ### Notch Surface
 
 **Notch Mode**:
-The current presentation state of the notch surface: **Hidden** (retracted into the notch when all **Agents** are `idle`), **Compact** (ears extending beside the notch showing the **Avatar** and summary cues), or **Expanded** (full card listing active **Agents**).
+The current presentation state of the notch surface: **Hidden** (retracted into the notch when no **Agents** require attention, expandable directly to **Expanded** on hover), **Compact** (ears extending beside the notch showing the **Avatar** and summary cues), or **Expanded** (full card showing the **Avatar** alongside active or **Dismissed** **Agents**, or an empty state).
 _Avoid_: Window state, visibility, drawer state
 
 **Avatar**:
-An animated Capri sprite-sheet expression rendered directly on the black notch surface, shifting expression and urgency cues to reflect the highest-urgency **Agent Status**.
+An animated Capri sprite-sheet expression rendered directly on the black notch surface, reflecting the highest-urgency active **Agent Status** (`blocked`, `done`, or `working`), or `idle` when no **Agents** require attention.
 _Avoid_: Mascot, pet, Mochi, character
 
 **Dismissal**:

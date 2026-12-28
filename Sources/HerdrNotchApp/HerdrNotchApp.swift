@@ -66,12 +66,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             _ = try? await server.start()
         }
 
-        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.statusItem = statusItem
-        statusItem.button?.image = NSImage(
-            systemSymbolName: "eyes",
-            accessibilityDescription: "Herdr Notch"
-        )
+        statusItem.button?.image = Self.makeMenuBarIcon()
         statusItem.button?.toolTip = "Herdr Notch"
         updateMenu()
 
@@ -177,5 +174,58 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     @objc private func updateScreens() {
         panel?.updateScreens()
+    }
+
+    private static func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 22, height: 18)
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+
+            let band = CGRect(x: 1, y: 3.5, width: 20, height: 11)
+            let framePath = CGPath(roundedRect: band, cornerWidth: 2, cornerHeight: 2, transform: nil)
+            context.setFillColor(NSColor.black.cgColor)
+            context.addPath(framePath)
+            context.fillPath()
+
+            context.setBlendMode(.clear)
+            context.addPath(makeEyePath(mirrored: false, midX: size.width / 2))
+            context.addPath(makeEyePath(mirrored: true, midX: size.width / 2))
+            context.fillPath()
+
+            context.setBlendMode(.normal)
+            context.setFillColor(NSColor.black.cgColor)
+            let leftPupil = CGRect(x: 5.2, y: 8.6, width: 2.6, height: 2.6)
+            let rightPupil = CGRect(x: size.width - 5.2 - 2.6, y: 8.6, width: 2.6, height: 2.6)
+            context.fillEllipse(in: leftPupil)
+            context.fillEllipse(in: rightPupil)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Herdr Notch"
+        return image
+    }
+
+    private static func makeEyePath(mirrored: Bool, midX: CGFloat) -> CGPath {
+        let mapX: (CGFloat) -> CGFloat = { x in mirrored ? (midX * 2 - x) : x }
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: mapX(2.4), y: 5.2))
+        path.addQuadCurve(
+            to: CGPoint(x: mapX(9.8), y: 8.7),
+            control: CGPoint(x: mapX(6.8), y: 5.4)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: mapX(8.4), y: 12.6),
+            control: CGPoint(x: mapX(9.7), y: 11.4)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: mapX(3.8), y: 12.0),
+            control: CGPoint(x: mapX(6.0), y: 13.4)
+        )
+        path.addQuadCurve(
+            to: CGPoint(x: mapX(2.4), y: 5.2),
+            control: CGPoint(x: mapX(2.3), y: 9.2)
+        )
+        path.closeSubpath()
+        return path
     }
 }

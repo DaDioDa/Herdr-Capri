@@ -226,7 +226,7 @@ struct NotchStateMachineTests {
         #expect(controller.state.avatar == .done)
     }
 
-    @Test func frontmostHerdrFocusedOnTargetAgentSuppressesPopOutAlerts() {
+    @Test func focusedBlockedAgentStaysVisibleUntilResolvedInHerdr() {
         var controller = NotchController()
         let focusedBlocked = HerdrSnapshot(
             sentAt: 1000,
@@ -249,21 +249,88 @@ struct NotchStateMachineTests {
 
         controller.receive(focusedBlocked, at: 1)
 
-        #expect(controller.state.mode == .hidden)
-        #expect(controller.state.showsBlockedCue == false)
-        #expect(controller.state.avatar == nil)
-
-        let leftHerdr = HerdrSnapshot(
-            sentAt: 2000,
-            window: HerdrWindow(active: false, visible: true),
-            focused: HerdrFocus(agent: "a1", terminal: "a1", space: "herdr-notch"),
-            agents: focusedBlocked.agents
-        )
-        controller.receive(leftHerdr, at: 2)
-
         #expect(controller.state.mode == .compact)
         #expect(controller.state.showsBlockedCue == true)
         #expect(controller.state.avatar == .blocked)
+
+        let resolvedIdle = HerdrSnapshot(
+            sentAt: 2000,
+            window: HerdrWindow(active: true, visible: true),
+            focused: HerdrFocus(agent: "a1", terminal: "a1", space: "herdr-notch"),
+            agents: [
+                AgentSnapshot(
+                    address: "a1",
+                    status: .idle,
+                    since: 2000,
+                    seq: 2,
+                    spaceName: "herdr-notch",
+                    tabName: "tab",
+                    programName: "claude",
+                    title: "resolved",
+                    focused: true
+                )
+            ]
+        )
+        controller.receive(resolvedIdle, at: 2)
+
+        #expect(controller.state.mode == .hidden)
+        #expect(controller.state.showsBlockedCue == false)
+        #expect(controller.state.avatar == nil)
+    }
+
+    @Test func focusedAgentFinishingShowsDoneForOneSecondThenHides() {
+        var controller = NotchController()
+        let focusedWorking = HerdrSnapshot(
+            sentAt: 1000,
+            window: HerdrWindow(active: true, visible: true),
+            focused: HerdrFocus(agent: "a1", terminal: "a1", space: "herdr-notch"),
+            agents: [
+                AgentSnapshot(
+                    address: "a1",
+                    status: .working,
+                    since: 1000,
+                    seq: 1,
+                    spaceName: "herdr-notch",
+                    tabName: "tab",
+                    programName: "claude",
+                    title: "building",
+                    focused: true
+                )
+            ]
+        )
+        controller.receive(focusedWorking, at: 1)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.avatar == .working)
+
+        let focusedIdle = HerdrSnapshot(
+            sentAt: 5000,
+            window: HerdrWindow(active: true, visible: true),
+            focused: HerdrFocus(agent: "a1", terminal: "a1", space: "herdr-notch"),
+            agents: [
+                AgentSnapshot(
+                    address: "a1",
+                    status: .idle,
+                    since: 5000,
+                    seq: 2,
+                    spaceName: "herdr-notch",
+                    tabName: "tab",
+                    programName: "claude",
+                    title: "finished",
+                    focused: true
+                )
+            ]
+        )
+        controller.receive(focusedIdle, at: 5)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.avatar == .done)
+
+        controller.tick(at: 5.9)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.avatar == .done)
+
+        controller.tick(at: 6.0)
+        #expect(controller.state.mode == .hidden)
+        #expect(controller.state.avatar == nil)
     }
 
     @Test func frontmostHerdrOnDifferentSpaceUpdatesCompactQuietlyWithoutExpanding() {

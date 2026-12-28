@@ -46,8 +46,14 @@ private struct AgentStatusToken: Equatable, Hashable, Sendable {
     let seq: Int
 }
 
+private struct FocusedDoneFlash: Equatable, Sendable {
+    let agent: AgentSnapshot
+    let expiresAt: TimeInterval
+}
+
 public struct NotchController: Sendable {
     private static let stalenessWindow: TimeInterval = 30.0
+    private static let focusedDoneFlashDuration: TimeInterval = 1.0
     private static let hoverEnterDelay: TimeInterval = 0.14
     private static let hoverLeaveGrace: TimeInterval = 0.5
     private static let clockEpsilon: TimeInterval = 1e-9
@@ -56,6 +62,8 @@ public struct NotchController: Sendable {
     private let focusExecutor: (any AgentFocusExecutor)?
     private var latestSnapshot: HerdrSnapshot?
     private var staleAt: TimeInterval?
+    private var previousStatuses: [String: AgentStatus] = [:]
+    private var focusedDoneFlashes: [String: FocusedDoneFlash] = [:]
     private var dismissedTokens: [String: AgentStatusToken] = [:]
     private var isUserExpanded = false
     private var isHovering = false
@@ -72,12 +80,17 @@ public struct NotchController: Sendable {
         if let staleAt, now + Self.clockEpsilon >= staleAt {
             self.staleAt = nil
             latestSnapshot = nil
+            previousStatuses = [:]
+            focusedDoneFlashes = [:]
             dismissedTokens = [:]
             if preview == nil {
                 isUserExpanded = false
                 hoverExpandAt = nil
                 hoverCollapseAt = nil
             }
+        }
+        focusedDoneFlashes = focusedDoneFlashes.filter { _, flash in
+            now + Self.clockEpsilon < flash.expiresAt
         }
         if let expandAt = hoverExpandAt, now + Self.clockEpsilon >= expandAt {
             hoverExpandAt = nil
@@ -139,12 +152,19 @@ public struct NotchController: Sendable {
             setPreview(nil, at: now)
             return
         }
+        let hadFlash = focusedDoneFlashes.removeValue(forKey: agentAddress) != nil
         guard let agent = latestSnapshot?.agents.first(where: { $0.address == agentAddress }) else {
+            if hadFlash {
+                recomputeState(at: now)
+            }
             return
         }
-        guard agent.status == .blocked || agent.status == .done else { return }
-        dismissedTokens[agent.address] = AgentStatusToken(status: agent.status, seq: agent.seq)
-        recomputeState(at: now)
+        if agent.status == .blocked || agent.status == .done {
+            dismissedTokens[agent.address] = AgentStatusToken(status: agent.status, seq: agent.seq)
+            recomputeState(at: now)
+        } else if hadFlash {
+            recomputeState(at: now)
+        }
     }
 
     public mutating func receive(_ snapshot: HerdrSnapshot, at now: TimeInterval) {
@@ -157,6 +177,35 @@ public struct NotchController: Sendable {
             currentTokens[address] == token
         }
 
+        let agentsByAddress = Dictionary(uniqueKeysWithValues: snapshot.agents.map { ($0.address, $0) })
+        focusedDoneFlashes = focusedDoneFlashes.filter { address, flash in
+            guard let agent = agentsByAddress[address] else { return false }
+            return now + Self.clockEpsilon < flash.expiresAt && (agent.status == .done || agent.status == .idle)
+        }
+
+        if snapshot.window.active {
+            for agent in snapshot.agents where isFocusedInHerdr(agent, snapshot: snapshot) {
+                if previousStatuses[agent.address] == .working && (agent.status == .done || agent.status == .idle) {
+                    let doneSnapshot = AgentSnapshot(
+                        address: agent.address,
+                        status: .done,
+                        since: agent.since,
+                        seq: agent.seq,
+                        spaceName: agent.spaceName,
+                        tabName: agent.tabName,
+                        programName: agent.programName,
+                        title: agent.title,
+                        focused: agent.focused
+                    )
+                    focusedDoneFlashes[agent.address] = FocusedDoneFlash(
+                        agent: doneSnapshot,
+                        expiresAt: now + Self.focusedDoneFlashDuration
+                    )
+                }
+            }
+        }
+
+        previousStatuses = Dictionary(uniqueKeysWithValues: snapshot.agents.map { ($0.address, $0.status) })
         latestSnapshot = snapshot
         staleAt = now + Self.stalenessWindow
         recomputeState(at: now)
@@ -217,10 +266,14 @@ public struct NotchController: Sendable {
             || snapshot.focused.terminal == agent.address
     }
 
-    private func isSuppressed(_ agent: AgentSnapshot, snapshot: HerdrSnapshot) -> Bool {
-        snapshot.window.active
-            && (agent.status == .blocked || agent.status == .done)
-            && isFocusedInHerdr(agent, snapshot: snapshot)
+    private func isSuppressed(_ agent: AgentSnapshot, snapshot: HerdrSnapshot, at now: TimeInterval) -> Bool {
+        guard agent.status == .done, snapshot.window.active, isFocusedInHerdr(agent, snapshot: snapshot) else {
+            return false
+        }
+        if let flash = focusedDoneFlashes[agent.address], now + Self.clockEpsilon < flash.expiresAt {
+            return false
+        }
+        return true
     }
 
     private mutating func recomputeState(at now: TimeInterval) {
@@ -242,7 +295,15 @@ public struct NotchController: Sendable {
             return
         }
         let activeSnapshots = snapshot.agents
-            .filter { $0.status != .idle }
+            .compactMap { agent -> AgentSnapshot? in
+                if agent.status != .idle {
+                    return agent
+                }
+                if let flash = focusedDoneFlashes[agent.address], now + Self.clockEpsilon < flash.expiresAt {
+                    return flash.agent
+                }
+                return nil
+            }
             .sorted { lhs, rhs in
                 if lhs.status.urgencyRank != rhs.status.urgencyRank {
                     return lhs.status.urgencyRank > rhs.status.urgencyRank
@@ -271,7 +332,7 @@ public struct NotchController: Sendable {
             )
         }
         let alertable = activeSnapshots.filter {
-            !isSuppressed($0, snapshot: snapshot) && !isDismissed($0)
+            !isSuppressed($0, snapshot: snapshot, at: now) && !isDismissed($0)
         }
         let avatar = alertable.first?.status.avatarExpression
         let mode: NotchMode

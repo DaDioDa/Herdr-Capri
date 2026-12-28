@@ -1,28 +1,16 @@
 # Coding Standards
 
-Review-time judgement standards for `herdr-notch`. Mechanical checks (comment ban, Swift formatting, ESLint, issue `Status:` headers) are enforced by `make lint` and omitted here.
+Every rule below is paired with what enforces it (`architecture`, `type`, `lint: <target>`, `test: <file>`, or `review`). Rules enforced by `review` are checked during `/code-review`.
 
-## Module Layering (`HerdrNotchCore` vs `HerdrNotchApp`)
-
-- Keep `HerdrNotchCore` strictly domain logic, state machines, and transport models.
-- Place UI presentation strings (such as menu bar titles or labels), AppKit/SwiftUI view concerns, and single-view formatting in `HerdrNotchApp`.
-
-## Single Source of Truth
-
-- Keep each piece of mutable state in one owner (for example, preview state belongs in a single owner rather than mirrored across App, Panel, and Controller).
-- Define each domain enum once; reuse the canonical type across layers instead of re-declaring parallel enums.
-- Centralize shared protocol constants (such as ports and bundle identifiers) rather than scattering literals across Swift and JavaScript files.
-
-## No Speculative Generality or Dead Branches
-
-- Delete unused fields, flags, and preference types whose branches are unreachable in the current codebase.
-- Keep abstractions scoped to real callers present in the diff or repository.
-
-## Glossary & Naming Alignment
-
-- Use the canonical terms from `GLOSSARY.md` (`Agent`, `Agent Status`, `Space`, `Notch Mode`, `Avatar`, `Dismissal`) consistently in types, functions, variables, and UI copy.
-- Replace any `_Avoid_` synonym listed in `GLOSSARY.md`—including in local animation or helper names when they collide with domain terms.
-
-## Spec & Doc Currency
-
-- When a change intentionally diverges from the originating spec or introduces new domain behavior, update `.scratch/<feature>/spec.md` and `GLOSSARY.md` in the same change (or explicitly flag the divergence) so the Standards and Spec review axes stay aligned.
+| Rule | Enforcement |
+| --- | --- |
+| Keep `Sources/HerdrNotchCore/` free of `AppKit`, `SwiftUI`, `ServiceManagement`, and `HerdrNotchApp` imports; place UI and macOS integration in `Sources/HerdrNotchApp/`. | `lint: lint-core-imports` |
+| Keep UI presentation strings and single-view formatting in `HerdrNotchApp`; keep `HerdrNotchCore` limited to domain logic, state machines, and transport models. | `review` |
+| Keep shared Swift/JS constants (`NotchBridgeServer.defaultPort` / `BRIDGE_PORT`, `CapriSprites.resourceBundleName` / `RESOURCE_BUNDLE_NAME`) synchronized. | `lint: lint-shared-constants` |
+| Keep each piece of mutable state in one owner and define each domain enum once across layers. | `review` |
+| Scope abstractions to live callers; remove unused fields, flags, and unreachable branches. | `review` |
+| Use canonical terms from `GLOSSARY.md` (`Agent`, `Agent Status`, `Space`, `Notch Mode`, `Avatar`, `Dismissal`) consistently and replace `_Avoid_` synonyms. | `review` |
+| Update `.scratch/<feature>/spec.md` and `GLOSSARY.md` in the same change when behavior intentionally diverges from the spec. | `review` |
+| Write self-explanatory code with zero comments across Swift, JS, Python, and CSS (`Package.swift` line-1 tools-version is required). | `lint: lint-swift, lint-js, lint-design` |
+| Keep Swift strictly formatted and JS ESLint-clean with zero warnings. | `lint: lint-swift, lint-js` |
+| Record a valid `Status:` header within the first 10 lines of every `.scratch/*/issues/*.md` file. | `lint: lint-issues` |

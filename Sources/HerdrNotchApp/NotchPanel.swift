@@ -2,27 +2,41 @@ import AppKit
 import HerdrNotchCore
 import SwiftUI
 
-struct NotchLayout: Equatable {
+struct NotchGeometry: Equatable {
     let compact: NotchPresentation
     let expanded: NotchPresentation
-    let isExpanded: Bool
-    let expansion: CGFloat
 
     var hasPhysicalNotch: Bool { compact.hasPhysicalNotch }
     var notchWidth: CGFloat { compact.notchWidth }
     var topHeight: CGFloat { compact.topHeight }
     var expandedWidth: CGFloat { expanded.frame.width }
-    var size: CGSize {
-        CGSize(
-            width: compact.frame.width + (expanded.frame.width - compact.frame.width) * expansion,
-            height: compact.frame.height + (expanded.frame.height - compact.frame.height) * expansion
+    var earWidth: CGFloat { max(0, (compact.frame.width - notchWidth) / 2) }
+
+    func size(expansion: CGFloat, visibility: CGFloat) -> CGSize {
+        let clampedExpansion = max(0, expansion)
+        let clampedVisibility = max(0, visibility)
+        let targetWidth =
+            compact.frame.width + (expanded.frame.width - compact.frame.width) * clampedExpansion
+        let targetHeight =
+            compact.frame.height + (expanded.frame.height - compact.frame.height) * clampedExpansion
+        if hasPhysicalNotch {
+            return CGSize(
+                width: max(0, notchWidth + (targetWidth - notchWidth) * clampedVisibility),
+                height: max(0, topHeight + (targetHeight - topHeight) * clampedVisibility)
+            )
+        }
+        return CGSize(
+            width: max(0, targetWidth * (0.86 + 0.14 * clampedVisibility)),
+            height: max(0, targetHeight * clampedVisibility)
         )
     }
 
-    func contains(_ point: CGPoint, in windowFrame: CGRect) -> Bool {
-        let rect = CGRect(origin: .zero, size: size)
+    func contains(_ point: CGPoint, in windowFrame: CGRect, isExpanded: Bool) -> Bool {
+        let expansion: CGFloat = isExpanded ? 1 : 0
+        let currentSize = size(expansion: expansion, visibility: 1)
+        let rect = CGRect(origin: .zero, size: currentSize)
         let local = CGPoint(
-            x: point.x - (windowFrame.midX - size.width / 2),
+            x: point.x - (windowFrame.midX - currentSize.width / 2),
             y: windowFrame.maxY - point.y
         )
         return NotchSurface(hasPhysicalNotch: hasPhysicalNotch, expansion: expansion)
@@ -33,7 +47,9 @@ struct NotchLayout: Equatable {
 @MainActor
 final class NotchModel: ObservableObject {
     @Published var state = NotchState()
-    @Published var layout: NotchLayout?
+    @Published var geometry: NotchGeometry?
+    @Published var isExpanded = false
+    @Published var isVisible = false
     @Published var startedAt = Date.now
 }
 
@@ -60,10 +76,8 @@ final class NotchPanelController {
         defer: true
     )
     private var controller: NotchController
-    private var tickAt: TimeInterval?
-    private var progress: CGFloat = 0
-    private var expansion: CGFloat { progress * progress * (3 - 2 * progress) }
     private var timer: Timer?
+    private var hideTimer: Timer?
     private var screens: [NotchScreen] = []
     private var activePreview: Expression?
     private var lastConnection: BridgeConnection = .disconnected
@@ -105,9 +119,9 @@ final class NotchPanelController {
 
     func showPreview(_ expression: Expression?) {
         activePreview = expression
-        tickAt = nil
-        progress = 0
-        model.startedAt = .now
+        if expression != nil {
+            model.startedAt = .now
+        }
         let now = ProcessInfo.processInfo.systemUptime
         controller.setPreview(expression?.avatarExpression, at: now)
         syncModel()
@@ -163,13 +177,46 @@ final class NotchPanelController {
     }
 
     private func syncModel() {
-        if model.state != controller.state {
+        if controller.state.mode != .hidden && model.state != controller.state {
             model.state = controller.state
         }
         if controller.state.connection != lastConnection {
             lastConnection = controller.state.connection
             didChangeConnection?(lastConnection)
         }
+    }
+
+    private func hidePanel() {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        panel.orderOut(nil)
+        model.isExpanded = false
+        model.isVisible = false
+        model.geometry = nil
+        if model.state != controller.state {
+            model.state = controller.state
+        }
+    }
+
+    private func beginExitAnimation() {
+        panel.ignoresMouseEvents = true
+        if model.isVisible || model.isExpanded {
+            withAnimation(.spring(duration: 0.26, bounce: 0.0)) {
+                model.isExpanded = false
+                model.isVisible = false
+            }
+        }
+        guard hideTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.32, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.controller.state.mode == .hidden else { return }
+                self.hidePanel()
+            }
+        }
+        hideTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func tick() {
@@ -182,24 +229,23 @@ final class NotchPanelController {
 
         let mode = controller.state.mode
         guard mode != .hidden else {
-            progress = 0
-            tickAt = nil
-            panel.alphaValue = 0
-            panel.ignoresMouseEvents = true
-            panel.orderOut(nil)
-            model.layout = nil
+            if panel.isVisible && model.geometry != nil {
+                beginExitAnimation()
+            } else {
+                hidePanel()
+            }
             if controller.state.connection == .connected {
                 scheduleTick(after: 1.0)
             }
             return
         }
 
+        hideTimer?.invalidate()
+        hideTimer = nil
+
         let pointer = NSEvent.mouseLocation
         guard let target = controller.update(screens: screens, pointer: pointer, mode: mode) else {
-            panel.ignoresMouseEvents = true
-            panel.alphaValue = 0
-            panel.orderOut(nil)
-            model.layout = nil
+            hidePanel()
             return
         }
         var lockedGeometry = controller
@@ -209,37 +255,56 @@ final class NotchPanelController {
             let expanded = lockedGeometry.update(screens: targetScreen, pointer: pointer, mode: .expanded)
         else { return }
 
+        let geometry = NotchGeometry(compact: compact, expanded: expanded)
         let frame = expanded.frame
-        let priorLayout = NotchLayout(
-            compact: compact, expanded: expanded, isExpanded: mode == .expanded, expansion: expansion)
-        let isInside = priorLayout.contains(pointer, in: frame)
+        let isInside = geometry.contains(pointer, in: frame, isExpanded: mode == .expanded)
         controller.setHovering(isInside, at: now)
         controller.tick(at: now)
         syncModel()
 
         let currentMode = controller.state.mode
-        let elapsed = now - (tickAt ?? now)
-        let step = elapsed / 0.18
-        progress = currentMode == .expanded ? min(1, progress + step) : max(0, progress - step)
-        tickAt = now
-        let layout = NotchLayout(
-            compact: compact, expanded: expanded, isExpanded: currentMode == .expanded, expansion: expansion)
-        if model.layout != layout {
-            model.layout = layout
+        let shouldExpand = currentMode == .expanded
+
+        if model.geometry != geometry {
+            model.geometry = geometry
         }
         if panel.frame != frame {
             panel.setFrame(frame, display: true)
         }
-        panel.ignoresMouseEvents = !layout.contains(pointer, in: frame)
-        if !panel.isVisible {
+        panel.ignoresMouseEvents = !geometry.contains(pointer, in: frame, isExpanded: shouldExpand)
+
+        let wasHidden = !panel.isVisible
+        if wasHidden {
+            model.isVisible = false
+            model.isExpanded = false
             panel.alphaValue = 1
             panel.orderFrontRegardless()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.controller.state.mode != .hidden else { return }
+                withAnimation(.spring(duration: 0.34, bounce: 0.12)) {
+                    self.model.isVisible = true
+                    self.model.isExpanded = self.controller.state.mode == .expanded
+                }
+            }
+        } else {
+            if !model.isVisible {
+                withAnimation(.spring(duration: 0.34, bounce: 0.12)) {
+                    model.isVisible = true
+                }
+            }
+            if model.isExpanded != shouldExpand {
+                let animation: Animation =
+                    shouldExpand
+                    ? .spring(duration: 0.36, bounce: 0.14)
+                    : .spring(duration: 0.30, bounce: 0.06)
+                withAnimation(animation) {
+                    model.isExpanded = shouldExpand
+                }
+            }
         }
 
         let nearPanel = frame.insetBy(dx: -120, dy: -120).contains(pointer)
-        let isTransitioning =
-            (currentMode == .expanded && expansion < 1) || (currentMode == .compact && expansion > 0)
-        let interval: TimeInterval = isTransitioning ? 1.0 / 60 : (nearPanel ? 1.0 / 30 : 0.1)
+        let interval: TimeInterval = nearPanel ? 1.0 / 30 : 0.1
         scheduleTick(after: interval)
     }
 

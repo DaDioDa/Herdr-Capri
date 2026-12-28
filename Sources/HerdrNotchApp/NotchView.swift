@@ -3,10 +3,15 @@ import SwiftUI
 
 struct NotchSurface: Shape {
     let hasPhysicalNotch: Bool
-    let expansion: CGFloat
+    var expansion: CGFloat
+
+    var animatableData: CGFloat {
+        get { expansion }
+        set { expansion = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
-        let bottom = min(12 + expansion * 8, rect.height / 2, rect.width / 2)
+        let bottom = max(0, min(12 + max(0, expansion) * 8, rect.height / 2, rect.width / 2))
         let top = hasPhysicalNotch ? 0 : bottom
         return UnevenRoundedRectangle(
             topLeadingRadius: top,
@@ -25,46 +30,92 @@ struct NotchView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let layout = model.layout,
+            if let geometry = model.geometry,
                 let primaryExpression = model.state.avatar ?? model.state.agents.first?.status.avatarExpression
             {
-                let primary = Expression(primaryExpression)
-                let surface = NotchSurface(
-                    hasPhysicalNotch: layout.hasPhysicalNotch,
-                    expansion: layout.expansion
+                NotchAnimatedContent(
+                    geometry: geometry,
+                    primary: Expression(primaryExpression),
+                    agents: model.state.agents,
+                    startedAt: model.startedAt,
+                    isExpanded: model.isExpanded,
+                    expansion: model.isExpanded ? 1 : 0,
+                    visibility: model.isVisible ? 1 : 0,
+                    expand: expand,
+                    focus: focus,
+                    dismiss: dismiss
                 )
-                ZStack(alignment: .top) {
-                    surface.fill(.black)
-                    compact(primary, layout: layout)
-                        .opacity(1 - layout.expansion)
-                        .allowsHitTesting(!layout.isExpanded)
-                        .accessibilityHidden(layout.isExpanded)
-                    if layout.expansion > 0 {
-                        expanded(primary, layout: layout)
-                            .opacity(layout.expansion)
-                            .allowsHitTesting(layout.isExpanded)
-                            .accessibilityHidden(!layout.isExpanded)
-                    }
-                }
-                .frame(width: layout.size.width, height: layout.size.height, alignment: .top)
-                .clipShape(surface)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+}
 
-    private func compact(_ primary: Expression, layout: NotchLayout) -> some View {
-        HStack(spacing: 0) {
+private struct NotchAnimatedContent: View, @preconcurrency Animatable {
+    let geometry: NotchGeometry
+    let primary: Expression
+    let agents: [PresentedAgent]
+    let startedAt: Date
+    let isExpanded: Bool
+    var expansion: CGFloat
+    var visibility: CGFloat
+    let expand: () -> Void
+    let focus: (PresentedAgent) -> Void
+    let dismiss: (PresentedAgent) -> Void
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(expansion, visibility) }
+        set {
+            expansion = newValue.first
+            visibility = newValue.second
+        }
+    }
+
+    var body: some View {
+        let currentSize = geometry.size(expansion: expansion, visibility: visibility)
+        let surface = NotchSurface(
+            hasPhysicalNotch: geometry.hasPhysicalNotch,
+            expansion: expansion
+        )
+        let compactOpacity = min(1, max(0, (1 - expansion) * visibility))
+        let expandedOpacity = min(1, max(0, expansion * visibility))
+        let containerOpacity =
+            geometry.hasPhysicalNotch
+            ? min(1, max(0, visibility * 3))
+            : min(1, max(0, visibility))
+
+        ZStack(alignment: .top) {
+            surface.fill(.black)
+            compact
+                .opacity(compactOpacity)
+                .allowsHitTesting(!isExpanded && visibility >= 0.95)
+                .accessibilityHidden(isExpanded)
+            if expansion > 0.001 {
+                expanded(currentWidth: currentSize.width)
+                    .opacity(expandedOpacity)
+                    .allowsHitTesting(isExpanded && visibility >= 0.95)
+                    .accessibilityHidden(!isExpanded)
+            }
+        }
+        .frame(width: currentSize.width, height: currentSize.height, alignment: .top)
+        .clipShape(surface)
+        .opacity(containerOpacity)
+    }
+
+    private var compact: some View {
+        let slideOffset = geometry.hasPhysicalNotch ? (1 - max(0, visibility)) * geometry.earWidth : 0
+        return HStack(spacing: 0) {
             CapriAvatar(
                 expression: primary,
-                width: min(42, layout.topHeight * 4 / 3),
-                startedAt: model.startedAt
+                width: min(42, geometry.topHeight * 4 / 3),
+                startedAt: startedAt
             )
             .frame(width: 72)
-            Spacer(minLength: layout.notchWidth)
+            .offset(x: slideOffset)
+            Spacer(minLength: geometry.notchWidth)
             HStack(spacing: 5) {
                 ForEach(Expression.allCases, id: \.self) { expression in
-                    let count = model.state.agents.count {
+                    let count = agents.count {
                         !$0.isDismissed && $0.status.avatarExpression == expression.avatarExpression
                     }
                     if count > 0 {
@@ -76,16 +127,18 @@ struct NotchView: View {
             }
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .frame(width: 72)
+            .offset(x: -slideOffset)
         }
-        .frame(width: layout.notchWidth + 144, height: layout.topHeight)
+        .frame(width: geometry.notchWidth + 144, height: geometry.topHeight)
+        .offset(y: geometry.hasPhysicalNotch ? 0 : -(1 - max(0, visibility)) * geometry.topHeight * 0.5)
         .contentShape(Rectangle())
         .onTapGesture(perform: expand)
     }
 
-    private func expanded(_ primary: Expression, layout: NotchLayout) -> some View {
+    private func expanded(currentWidth: CGFloat) -> some View {
         HStack(spacing: 12) {
             VStack(spacing: 4) {
-                CapriAvatar(expression: primary, width: 88, startedAt: model.startedAt)
+                CapriAvatar(expression: primary, width: 88, startedAt: startedAt)
                 Text(primary.title)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(primary.color)
@@ -100,10 +153,10 @@ struct NotchView: View {
                 .padding(.vertical, 6)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(model.state.agents) { agent in
+                    ForEach(agents) { agent in
                         AgentRow(
                             agent: agent,
-                            fallbackStartedAt: model.startedAt,
+                            fallbackStartedAt: startedAt,
                             focus: { focus(agent) },
                             dismiss: { dismiss(agent) }
                         )
@@ -111,9 +164,9 @@ struct NotchView: View {
                 }
             }
         }
-        .frame(width: layout.expandedWidth - 28, height: 100)
-        .padding(.top, layout.topHeight)
-        .frame(width: layout.size.width, alignment: .center)
+        .frame(width: geometry.expandedWidth - 28, height: 100)
+        .padding(.top, geometry.topHeight)
+        .frame(width: currentWidth, alignment: .center)
     }
 }
 

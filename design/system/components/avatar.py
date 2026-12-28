@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "avatar"
+ASSETS_DIR = Path(__file__).resolve().parents[3] / "Sources" / "HerdrNotchApp" / "Resources"
 SHEET_URI_CACHE: dict[str, str] = {}
 SHEET_COLS = 8
 SHEET_ROWS = 3

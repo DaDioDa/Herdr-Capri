@@ -34,6 +34,13 @@ public enum AvatarExpression: String, Codable, Equatable, Hashable, Sendable, Ca
 public enum BridgeConnection: Equatable, Sendable {
     case disconnected
     case connected
+
+    public var menuBarTitle: String {
+        switch self {
+        case .disconnected: "Bridge: Waiting for Herdr"
+        case .connected: "Bridge: Connected"
+        }
+    }
 }
 
 public struct HerdrWindow: Codable, Equatable, Sendable {

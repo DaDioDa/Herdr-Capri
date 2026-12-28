@@ -66,7 +66,9 @@ final class NotchPanelController {
     private var timer: Timer?
     private var screens: [NotchScreen] = []
     private var activePreview: Expression?
+    private var lastConnection: BridgeConnection = .disconnected
     var didDismissPreview: (() -> Void)?
+    var didChangeConnection: ((BridgeConnection) -> Void)?
 
     init(focusExecutor: any AgentFocusExecutor = MacOSHerdrFocusExecutor.make()) {
         self.controller = NotchController(focusExecutor: focusExecutor)
@@ -163,6 +165,10 @@ final class NotchPanelController {
     private func syncModel() {
         if model.state != controller.state {
             model.state = controller.state
+        }
+        if controller.state.connection != lastConnection {
+            lastConnection = controller.state.connection
+            didChangeConnection?(lastConnection)
         }
     }
 

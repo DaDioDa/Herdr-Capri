@@ -1,4 +1,5 @@
 import AppKit
+import HerdrNotchCore
 
 @main
 enum HerdrNotchApp {
@@ -17,12 +18,25 @@ enum HerdrNotchApp {
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var panel: NotchPanelController?
+    private var bridgeServer: NotchBridgeServer?
+    private var connection: BridgeConnection = .disconnected
     private var preview: Expression?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let panel = NotchPanelController()
         self.panel = panel
         panel.didDismissPreview = { [weak self] in self?.setPreview(nil) }
+        panel.didChangeConnection = { [weak self] connection in self?.setConnection(connection) }
+
+        let server = NotchBridgeServer { [weak panel] snapshot in
+            Task { @MainActor in
+                panel?.receive(snapshot)
+            }
+        }
+        self.bridgeServer = server
+        Task {
+            _ = try? await server.start()
+        }
 
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         self.statusItem = statusItem
@@ -41,6 +55,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        bridgeServer?.stop()
+    }
+
+    private func setConnection(_ connection: BridgeConnection) {
+        guard self.connection != connection else { return }
+        self.connection = connection
+        updateMenu()
+    }
+
     private func setPreview(_ expression: Expression?) {
         preview = expression
         panel?.showPreview(expression)
@@ -51,7 +75,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let bridge = NSMenuItem(title: "Bridge: Waiting for Herdr", action: nil, keyEquivalent: "")
+        let bridge = NSMenuItem(title: connection.menuBarTitle, action: nil, keyEquivalent: "")
         bridge.isEnabled = false
         menu.addItem(bridge)
         menu.addItem(.separator())

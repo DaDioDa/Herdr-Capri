@@ -62,7 +62,12 @@ public struct NotchController: Sendable {
         mode: NotchMode
     ) -> NotchPresentation? {
         let previous = screens.first { $0.id == screenID }
-        let pointed = screens.first { $0.frame.contains(pointer) }
+        let pointed =
+            screens.first { $0.frame.contains(pointer) }
+            ?? screens.first {
+                pointer.x >= $0.frame.minX && pointer.x <= $0.frame.maxX
+                    && pointer.y >= $0.frame.minY && pointer.y <= $0.frame.maxY
+            }
         let fallback = screens.first { $0.topSafeAreaInset > 0 } ?? screens.first
         let preferred = mode == .expanded ? previous : pointed
         guard let screen = preferred ?? pointed ?? previous ?? fallback else {
@@ -97,11 +102,17 @@ public struct NotchController: Sendable {
             size = CGSize(width: max(424, compactWidth), height: topHeight + 116)
         }
 
+        let clampedWidth = min(size.width, screen.frame.width)
+        let clampedHeight = min(size.height, screen.frame.height)
+        let clampedX = min(
+            max(center - clampedWidth / 2, screen.frame.minX),
+            screen.frame.maxX - clampedWidth
+        )
         let frame = CGRect(
-            x: center - size.width / 2,
-            y: screen.frame.maxY - size.height,
-            width: size.width,
-            height: size.height
+            x: clampedX,
+            y: screen.frame.maxY - clampedHeight,
+            width: clampedWidth,
+            height: clampedHeight
         )
         return NotchPresentation(
             screenID: screen.id,

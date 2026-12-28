@@ -115,28 +115,27 @@ public final class NotchBridgeServer: @unchecked Sendable {
             let separator = Data("\r\n\r\n".utf8)
             guard let headerRange = accumulated.range(of: separator) else {
                 if accumulated.count > Self.maxHeaderBytes {
-                    self.sendResponse(
-                        status: 413, reason: "Content Too Large", body: "payload too large", on: connection)
+                    self.sendPayloadTooLarge(on: connection)
                 } else if isComplete {
-                    self.sendResponse(status: 400, reason: "Bad Request", body: "bad request", on: connection)
+                    self.sendBadRequest(on: connection)
                 } else {
                     self.receiveRequest(on: connection, buffer: accumulated)
                 }
                 return
             }
             if headerRange.lowerBound > Self.maxHeaderBytes {
-                self.sendResponse(status: 413, reason: "Content Too Large", body: "payload too large", on: connection)
+                self.sendPayloadTooLarge(on: connection)
                 return
             }
             let headerText = String(decoding: accumulated[..<headerRange.lowerBound], as: UTF8.self)
             let lines = headerText.components(separatedBy: "\r\n")
             guard let requestLine = lines.first else {
-                self.sendResponse(status: 400, reason: "Bad Request", body: "bad request", on: connection)
+                self.sendBadRequest(on: connection)
                 return
             }
             let parts = requestLine.split(separator: " ", maxSplits: 2)
             guard parts.count >= 2 else {
-                self.sendResponse(status: 400, reason: "Bad Request", body: "bad request", on: connection)
+                self.sendBadRequest(on: connection)
                 return
             }
             let method = String(parts[0])
@@ -148,22 +147,22 @@ public final class NotchBridgeServer: @unchecked Sendable {
             case .valid(let length):
                 contentLength = length
             case .invalid:
-                self.sendResponse(status: 400, reason: "Bad Request", body: "invalid content-length", on: connection)
+                self.sendBadRequest("invalid content-length", on: connection)
                 return
             }
             if contentLength > self.maxBodyBytes {
-                self.sendResponse(status: 413, reason: "Content Too Large", body: "payload too large", on: connection)
+                self.sendPayloadTooLarge(on: connection)
                 return
             }
             let bodyStart = headerRange.upperBound
             let body = accumulated[bodyStart...]
             if body.count > self.maxBodyBytes {
-                self.sendResponse(status: 413, reason: "Content Too Large", body: "payload too large", on: connection)
+                self.sendPayloadTooLarge(on: connection)
                 return
             }
             if body.count < contentLength {
                 if isComplete {
-                    self.sendResponse(status: 400, reason: "Bad Request", body: "incomplete body", on: connection)
+                    self.sendBadRequest("incomplete body", on: connection)
                 } else {
                     self.receiveRequest(on: connection, buffer: accumulated)
                 }
@@ -209,7 +208,7 @@ public final class NotchBridgeServer: @unchecked Sendable {
                 return
             }
             guard let snapshot = try? JSONDecoder().decode(HerdrSnapshot.self, from: body) else {
-                sendResponse(status: 400, reason: "Bad Request", body: "invalid json", on: connection)
+                sendBadRequest("invalid json", on: connection)
                 return
             }
             onSnapshot(snapshot)
@@ -217,6 +216,14 @@ public final class NotchBridgeServer: @unchecked Sendable {
         default:
             sendResponse(status: 404, reason: "Not Found", body: "not found", on: connection)
         }
+    }
+
+    private func sendBadRequest(_ body: String = "bad request", on connection: NWConnection) {
+        sendResponse(status: 400, reason: "Bad Request", body: body, on: connection)
+    }
+
+    private func sendPayloadTooLarge(on connection: NWConnection) {
+        sendResponse(status: 413, reason: "Content Too Large", body: "payload too large", on: connection)
     }
 
     private func sendResponse(status: Int, reason: String, body: String, on connection: NWConnection) {

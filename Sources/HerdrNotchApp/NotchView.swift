@@ -1,27 +1,6 @@
 import HerdrNotchCore
 import SwiftUI
 
-struct NotchSurface: Shape {
-    let hasPhysicalNotch: Bool
-    var expansion: CGFloat
-
-    var animatableData: CGFloat {
-        get { expansion }
-        set { expansion = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let bottom = max(0, min(12 + max(0, expansion) * 8, rect.height / 2, rect.width / 2))
-        let top = hasPhysicalNotch ? 0 : bottom
-        return UnevenRoundedRectangle(
-            topLeadingRadius: top,
-            bottomLeadingRadius: bottom,
-            bottomTrailingRadius: bottom,
-            topTrailingRadius: top
-        ).path(in: rect)
-    }
-}
-
 struct NotchView: View {
     @ObservedObject var model: NotchModel
     let expand: () -> Void
@@ -31,16 +10,16 @@ struct NotchView: View {
     var body: some View {
         ZStack(alignment: .top) {
             if let geometry = model.geometry,
-                let primaryExpression = model.state.avatar ?? model.state.agents.first?.status.avatarExpression
+                let primary = model.state.primaryAvatar
             {
                 NotchAnimatedContent(
                     geometry: geometry,
-                    primary: Expression(primaryExpression),
-                    agents: model.state.agents,
+                    primary: primary,
+                    state: model.state,
                     startedAt: model.startedAt,
                     isExpanded: model.isExpanded,
                     expansion: model.isExpanded ? 1 : 0,
-                    visibility: model.isVisible ? 1 : 0,
+                    reveal: model.isVisible ? 1 : 0,
                     expand: expand,
                     focus: focus,
                     dismiss: dismiss
@@ -53,47 +32,51 @@ struct NotchView: View {
 
 private struct NotchAnimatedContent: View, @preconcurrency Animatable {
     let geometry: NotchGeometry
-    let primary: Expression
-    let agents: [PresentedAgent]
+    let primary: AvatarExpression
+    let state: NotchState
     let startedAt: Date
     let isExpanded: Bool
     var expansion: CGFloat
-    var visibility: CGFloat
+    var reveal: CGFloat
     let expand: () -> Void
     let focus: (PresentedAgent) -> Void
     let dismiss: (PresentedAgent) -> Void
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(expansion, visibility) }
+        get { AnimatablePair(expansion, reveal) }
         set {
             expansion = newValue.first
-            visibility = newValue.second
+            reveal = newValue.second
         }
     }
 
+    private func clamped01(_ value: CGFloat) -> CGFloat {
+        min(1, max(0, value))
+    }
+
     var body: some View {
-        let currentSize = geometry.size(expansion: expansion, visibility: visibility)
+        let currentSize = geometry.size(expansion: expansion, reveal: reveal)
         let surface = NotchSurface(
             hasPhysicalNotch: geometry.hasPhysicalNotch,
             expansion: expansion
         )
-        let compactOpacity = min(1, max(0, (1 - expansion) * visibility))
-        let expandedOpacity = min(1, max(0, expansion * visibility))
+        let compactOpacity = clamped01((1 - expansion) * reveal)
+        let expandedOpacity = clamped01(expansion * reveal)
         let containerOpacity =
             geometry.hasPhysicalNotch
-            ? min(1, max(0, visibility * 3))
-            : min(1, max(0, visibility))
+            ? clamped01(reveal * 3)
+            : clamped01(reveal)
 
         ZStack(alignment: .top) {
             surface.fill(.black)
             compact
                 .opacity(compactOpacity)
-                .allowsHitTesting(!isExpanded && visibility >= 0.95)
+                .allowsHitTesting(!isExpanded && reveal >= 0.95)
                 .accessibilityHidden(isExpanded)
             if expansion > 0.001 {
                 expanded(currentWidth: currentSize.width)
                     .opacity(expandedOpacity)
-                    .allowsHitTesting(isExpanded && visibility >= 0.95)
+                    .allowsHitTesting(isExpanded && reveal >= 0.95)
                     .accessibilityHidden(!isExpanded)
             }
         }
@@ -103,7 +86,7 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
     }
 
     private var compact: some View {
-        let slideOffset = geometry.hasPhysicalNotch ? (1 - max(0, visibility)) * geometry.earWidth : 0
+        let slideOffset = geometry.hasPhysicalNotch ? (1 - max(0, reveal)) * geometry.earWidth : 0
         return HStack(spacing: 0) {
             CapriAvatar(
                 expression: primary,
@@ -114,10 +97,8 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
             .offset(x: slideOffset)
             Spacer(minLength: geometry.notchWidth)
             HStack(spacing: 5) {
-                ForEach(Expression.allCases, id: \.self) { expression in
-                    let count = agents.count {
-                        !$0.isDismissed && $0.status.avatarExpression == expression.avatarExpression
-                    }
+                ForEach(AvatarExpression.allCases, id: \.self) { expression in
+                    let count = state.activeCount(for: expression)
                     if count > 0 {
                         Text("\(expression.symbol) \(count)")
                             .foregroundStyle(expression.color)
@@ -130,7 +111,7 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
             .offset(x: -slideOffset)
         }
         .frame(width: geometry.notchWidth + 144, height: geometry.topHeight)
-        .offset(y: geometry.hasPhysicalNotch ? 0 : -(1 - max(0, visibility)) * geometry.topHeight * 0.5)
+        .offset(y: geometry.hasPhysicalNotch ? 0 : -(1 - max(0, reveal)) * geometry.topHeight * 0.5)
         .contentShape(Rectangle())
         .onTapGesture(perform: expand)
     }
@@ -153,10 +134,10 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
                 .padding(.vertical, 6)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(agents) { agent in
+                    ForEach(state.agents) { agent in
                         AgentRow(
                             agent: agent,
-                            fallbackStartedAt: startedAt,
+                            originDate: agent.startedAt ?? startedAt,
                             focus: { focus(agent) },
                             dismiss: { dismiss(agent) }
                         )
@@ -172,12 +153,12 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
 
 private struct AgentRow: View {
     let agent: PresentedAgent
-    let fallbackStartedAt: Date
+    let originDate: Date
     let focus: () -> Void
     let dismiss: () -> Void
 
-    private var expression: Expression {
-        Expression(agent.status.avatarExpression ?? .working)
+    private var expression: AvatarExpression {
+        agent.status.avatarExpression ?? .working
     }
 
     private var subtitle: String {
@@ -187,11 +168,8 @@ private struct AgentRow: View {
         return "\(agent.programName) · \(agent.tabName)"
     }
 
-    private var originDate: Date {
-        if let since = agent.since {
-            return Date(timeIntervalSince1970: since / 1000)
-        }
-        return fallbackStartedAt
+    private var accessibilityTargetName: String {
+        agent.tabName.isEmpty ? agent.programName : agent.tabName
     }
 
     var body: some View {
@@ -223,7 +201,7 @@ private struct AgentRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Focus \(agent.spaceName)")
+            .accessibilityLabel("Focus \(accessibilityTargetName)")
             if agent.isDismissible {
                 Button(action: dismiss) {
                     Text("×")
@@ -233,7 +211,7 @@ private struct AgentRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.white.opacity(0.68))
-                .accessibilityLabel("Dismiss \(agent.spaceName)")
+                .accessibilityLabel("Dismiss \(accessibilityTargetName)")
             } else {
                 Color.clear.frame(width: 20, height: 22)
             }

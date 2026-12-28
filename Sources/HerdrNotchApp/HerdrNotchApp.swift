@@ -42,18 +42,19 @@ private struct SMAppServiceLaunchAtLoginService: LaunchAtLoginService {
 
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private static let audioMenuTitle = "Notification Sound: Off (Handled by Herdr)"
+
     private var statusItem: NSStatusItem?
     private var panel: NotchPanelController?
     private var bridgeServer: NotchBridgeServer?
     private var connection: BridgeConnection = .disconnected
-    private var preview: Expression?
+    private var bridgeStartError: String?
     private let launchAtLogin = LaunchAtLoginController(service: SMAppServiceLaunchAtLoginService())
-    private let audioPreference = NotchAudioPreference.default
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let panel = NotchPanelController()
         self.panel = panel
-        panel.didDismissPreview = { [weak self] in self?.setPreview(nil) }
+        panel.didDismissPreview = { [weak self] in self?.updateMenu() }
         panel.didChangeConnection = { [weak self] connection in self?.setConnection(connection) }
 
         let server = NotchBridgeServer { [weak panel] snapshot in
@@ -62,8 +63,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             }
         }
         self.bridgeServer = server
-        Task {
-            _ = try? await server.start()
+        Task { [weak self] in
+            do {
+                _ = try await server.start()
+                self?.bridgeStartError = nil
+                self?.updateMenu()
+            } catch {
+                self?.bridgeStartError = String(describing: error)
+                self?.updateMenu()
+            }
         }
 
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -94,8 +102,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         updateMenu()
     }
 
-    private func setPreview(_ expression: Expression?) {
-        preview = expression
+    private func setPreview(_ expression: AvatarExpression?) {
         panel?.showPreview(expression)
         updateMenu()
     }
@@ -110,15 +117,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         }
     }
 
+    private var bridgeStatusTitle: String {
+        if let bridgeStartError {
+            return "Bridge: Error (\(bridgeStartError))"
+        }
+        switch connection {
+        case .disconnected:
+            return "Bridge: Waiting for Herdr"
+        case .connected:
+            return "Bridge: Connected"
+        }
+    }
+
+    private var launchAtLoginTitle: String {
+        switch launchAtLogin.status {
+        case .requiresApproval:
+            "Launch at Login (Approval Needed)"
+        case .notRegistered, .enabled, .notFound:
+            "Launch at Login"
+        }
+    }
+
     private func populateMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        let bridge = NSMenuItem(title: connection.menuBarTitle, action: nil, keyEquivalent: "")
+        let activePreview = panel?.activePreview
+
+        let bridge = NSMenuItem(title: bridgeStatusTitle, action: nil, keyEquivalent: "")
         bridge.isEnabled = false
         menu.addItem(bridge)
         menu.addItem(.separator())
 
-        for expression in Expression.allCases {
+        for expression in AvatarExpression.allCases {
             let item = NSMenuItem(
                 title: "Preview \(expression.title)",
                 action: #selector(selectPreview(_:)),
@@ -126,18 +156,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             )
             item.target = self
             item.representedObject = expression.rawValue
-            item.state = expression == preview ? .on : .off
+            item.state = expression == activePreview ? .on : .off
             menu.addItem(item)
         }
 
         let clear = NSMenuItem(title: "Clear Preview (Hidden)", action: #selector(clearPreview), keyEquivalent: "")
         clear.target = self
-        clear.isEnabled = preview != nil
+        clear.isEnabled = activePreview != nil
         menu.addItem(clear)
         menu.addItem(.separator())
 
         let loginItem = NSMenuItem(
-            title: launchAtLogin.menuBarTitle,
+            title: launchAtLoginTitle,
             action: #selector(toggleLaunchAtLogin),
             keyEquivalent: ""
         )
@@ -145,7 +175,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         loginItem.state = launchAtLogin.isEnabled ? .on : .off
         menu.addItem(loginItem)
 
-        let audioItem = NSMenuItem(title: audioPreference.menuBarTitle, action: nil, keyEquivalent: "")
+        let audioItem = NSMenuItem(title: Self.audioMenuTitle, action: nil, keyEquivalent: "")
         audioItem.isEnabled = false
         menu.addItem(audioItem)
         menu.addItem(.separator())
@@ -157,10 +187,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     @objc private func selectPreview(_ sender: NSMenuItem) {
-        guard let value = sender.representedObject as? String, let expression = Expression(rawValue: value) else {
+        guard let value = sender.representedObject as? String,
+            let expression = AvatarExpression(rawValue: value)
+        else {
             return
         }
-        setPreview(preview == expression ? nil : expression)
+        setPreview(panel?.activePreview == expression ? nil : expression)
     }
 
     @objc private func clearPreview() {

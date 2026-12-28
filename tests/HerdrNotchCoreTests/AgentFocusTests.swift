@@ -21,7 +21,7 @@ struct AgentFocusTests {
     @Test func selectingActiveAgentDispatchesAddressAndCollapsesExpandedNotch() {
         let executor = RecordingFocusExecutor()
         let controller = NotchController(focusExecutor: executor)
-        let target = NotchAgentTarget(address: "local/herdr-notch/term-42", isDismissed: false)
+        let target = NotchAgentTarget(address: "local/herdr-notch/term-42")
 
         let nextMode = controller.selectAgent(target, mode: .expanded)
 
@@ -32,7 +32,7 @@ struct AgentFocusTests {
     @Test func selectingDimmedAgentStillDispatchesAddressAndCollapsesExpandedNotch() {
         let executor = RecordingFocusExecutor()
         let controller = NotchController(focusExecutor: executor)
-        let target = NotchAgentTarget(address: "remote/herdr-core/term-9", isDismissed: true)
+        let target = NotchAgentTarget(address: "remote/herdr-core/term-9")
 
         let nextMode = controller.selectAgent(target, mode: .expanded)
 
@@ -43,12 +43,26 @@ struct AgentFocusTests {
     @Test func selectingBlankAddressSkipsFocusDispatch() {
         let executor = RecordingFocusExecutor()
         let controller = NotchController(focusExecutor: executor)
-        let target = NotchAgentTarget(address: "   ", isDismissed: false)
+        let target = NotchAgentTarget(address: "   ")
 
         let nextMode = controller.selectAgent(target, mode: .expanded)
 
         #expect(executor.recordedAddresses.isEmpty)
         #expect(nextMode == .expanded)
+    }
+
+    @Test func selectingPreviewAddressNeverDispatchesFocusCommand() {
+        let executor = RecordingFocusExecutor()
+        var controller = NotchController(focusExecutor: executor)
+        controller.setPreview(.blocked, at: 0)
+        controller.expand(at: 0)
+
+        let previewAddress = controller.state.agents.first?.address ?? ""
+        let nextMode = controller.selectAgent(NotchAgentTarget(address: previewAddress), mode: .expanded)
+
+        #expect(previewAddress == "preview/blocked")
+        #expect(executor.recordedAddresses.isEmpty)
+        #expect(nextMode == .compact)
     }
 
     @Test func herdrFocusExecutorActivatesAppAndRunsFocusCLIAsynchronously() async {

@@ -57,6 +57,7 @@ public struct NotchController: Sendable {
     private static let hoverEnterDelay: TimeInterval = 0.14
     private static let hoverLeaveGrace: TimeInterval = 0.5
     private static let clockEpsilon: TimeInterval = 1e-9
+    private static let previewAddressPrefix = "preview/"
 
     private var screenID: UInt32?
     private let focusExecutor: (any AgentFocusExecutor)?
@@ -69,7 +70,7 @@ public struct NotchController: Sendable {
     private var isHovering = false
     private var hoverExpandAt: TimeInterval?
     private var hoverCollapseAt: TimeInterval?
-    private var preview: AvatarExpression?
+    public private(set) var preview: AvatarExpression?
     public private(set) var state = NotchState()
 
     public init(focusExecutor: (any AgentFocusExecutor)? = nil) {
@@ -77,7 +78,7 @@ public struct NotchController: Sendable {
     }
 
     public mutating func tick(at now: TimeInterval) {
-        if let staleAt, now + Self.clockEpsilon >= staleAt {
+        if let staleAt, hasElapsed(staleAt, at: now) {
             self.staleAt = nil
             latestSnapshot = nil
             previousStatuses = [:]
@@ -90,16 +91,16 @@ public struct NotchController: Sendable {
             }
         }
         focusedDoneFlashes = focusedDoneFlashes.filter { _, flash in
-            now + Self.clockEpsilon < flash.expiresAt
+            !hasElapsed(flash.expiresAt, at: now)
         }
-        if let expandAt = hoverExpandAt, now + Self.clockEpsilon >= expandAt {
+        if let expandAt = hoverExpandAt, hasElapsed(expandAt, at: now) {
             hoverExpandAt = nil
             if isHovering && state.mode == .compact {
                 isUserExpanded = true
                 hoverCollapseAt = nil
             }
         }
-        if let collapseAt = hoverCollapseAt, now + Self.clockEpsilon >= collapseAt {
+        if let collapseAt = hoverCollapseAt, hasElapsed(collapseAt, at: now) {
             hoverCollapseAt = nil
             if !isHovering {
                 isUserExpanded = false
@@ -180,25 +181,14 @@ public struct NotchController: Sendable {
         let agentsByAddress = Dictionary(uniqueKeysWithValues: snapshot.agents.map { ($0.address, $0) })
         focusedDoneFlashes = focusedDoneFlashes.filter { address, flash in
             guard let agent = agentsByAddress[address] else { return false }
-            return now + Self.clockEpsilon < flash.expiresAt && (agent.status == .done || agent.status == .idle)
+            return !hasElapsed(flash.expiresAt, at: now) && (agent.status == .done || agent.status == .idle)
         }
 
         if snapshot.window.active {
             for agent in snapshot.agents where isFocusedInHerdr(agent, snapshot: snapshot) {
                 if previousStatuses[agent.address] == .working && (agent.status == .done || agent.status == .idle) {
-                    let doneSnapshot = AgentSnapshot(
-                        address: agent.address,
-                        status: .done,
-                        since: agent.since,
-                        seq: agent.seq,
-                        spaceName: agent.spaceName,
-                        tabName: agent.tabName,
-                        programName: agent.programName,
-                        title: agent.title,
-                        focused: agent.focused
-                    )
                     focusedDoneFlashes[agent.address] = FocusedDoneFlash(
-                        agent: doneSnapshot,
+                        agent: agent.withStatus(.done),
                         expiresAt: now + Self.focusedDoneFlashDuration
                     )
                 }
@@ -212,7 +202,15 @@ public struct NotchController: Sendable {
     }
 
     private static func previewAddress(for expression: AvatarExpression) -> String {
-        "preview/\(expression.rawValue)"
+        "\(previewAddressPrefix)\(expression.rawValue)"
+    }
+
+    private static func isPreviewAddress(_ address: String) -> Bool {
+        address.hasPrefix(previewAddressPrefix)
+    }
+
+    private func hasElapsed(_ deadline: TimeInterval, at now: TimeInterval) -> Bool {
+        now + Self.clockEpsilon >= deadline
     }
 
     private static func previewAgent(for expression: AvatarExpression) -> PresentedAgent {
@@ -270,7 +268,7 @@ public struct NotchController: Sendable {
         guard agent.status == .done, snapshot.window.active, isFocusedInHerdr(agent, snapshot: snapshot) else {
             return false
         }
-        if let flash = focusedDoneFlashes[agent.address], now + Self.clockEpsilon < flash.expiresAt {
+        if let flash = focusedDoneFlashes[agent.address], !hasElapsed(flash.expiresAt, at: now) {
             return false
         }
         return true
@@ -299,7 +297,7 @@ public struct NotchController: Sendable {
                 if agent.status != .idle {
                     return agent
                 }
-                if let flash = focusedDoneFlashes[agent.address], now + Self.clockEpsilon < flash.expiresAt {
+                if let flash = focusedDoneFlashes[agent.address], !hasElapsed(flash.expiresAt, at: now) {
                     return flash.agent
                 }
                 return nil
@@ -319,17 +317,7 @@ public struct NotchController: Sendable {
                 return lhs.address < rhs.address
             }
         let presented = activeSnapshots.map { agent in
-            PresentedAgent(
-                address: agent.address,
-                status: agent.status,
-                since: agent.since,
-                seq: agent.seq,
-                spaceName: agent.spaceName,
-                tabName: agent.tabName,
-                programName: agent.programName,
-                title: agent.title,
-                isDismissed: isDismissed(agent)
-            )
+            PresentedAgent(snapshot: agent, isDismissed: isDismissed(agent))
         }
         let alertable = activeSnapshots.filter {
             !isSuppressed($0, snapshot: snapshot, at: now) && !isDismissed($0)
@@ -356,7 +344,9 @@ public struct NotchController: Sendable {
         guard !target.address.allSatisfy(\.isWhitespace) else {
             return mode
         }
-        focusExecutor?.focusAgent(at: target.address)
+        if !Self.isPreviewAddress(target.address) {
+            focusExecutor?.focusAgent(at: target.address)
+        }
         return mode == .expanded ? .compact : mode
     }
 

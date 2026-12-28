@@ -28,15 +28,6 @@ public struct LaunchAtLoginController: Sendable {
         status == .enabled
     }
 
-    public var menuBarTitle: String {
-        switch status {
-        case .requiresApproval:
-            "Launch at Login (Approval Needed)"
-        case .notRegistered, .enabled, .notFound:
-            "Launch at Login"
-        }
-    }
-
     @discardableResult
     public func toggle() -> LaunchAtLoginStatus {
         switch service.status {
@@ -46,19 +37,5 @@ public struct LaunchAtLoginController: Sendable {
             try? service.register()
         }
         return service.status
-    }
-}
-
-public struct NotchAudioPreference: Equatable, Sendable {
-    public static let `default` = NotchAudioPreference(isEnabled: false)
-
-    public let isEnabled: Bool
-
-    public init(isEnabled: Bool = false) {
-        self.isEnabled = isEnabled
-    }
-
-    public var menuBarTitle: String {
-        isEnabled ? "Notification Sound: On" : "Notification Sound: Off (Handled by Herdr)"
     }
 }

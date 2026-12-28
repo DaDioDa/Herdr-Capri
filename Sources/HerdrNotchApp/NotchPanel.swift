@@ -2,48 +2,6 @@ import AppKit
 import HerdrNotchCore
 import SwiftUI
 
-struct NotchGeometry: Equatable {
-    let compact: NotchPresentation
-    let expanded: NotchPresentation
-
-    var hasPhysicalNotch: Bool { compact.hasPhysicalNotch }
-    var notchWidth: CGFloat { compact.notchWidth }
-    var topHeight: CGFloat { compact.topHeight }
-    var expandedWidth: CGFloat { expanded.frame.width }
-    var earWidth: CGFloat { max(0, (compact.frame.width - notchWidth) / 2) }
-
-    func size(expansion: CGFloat, visibility: CGFloat) -> CGSize {
-        let clampedExpansion = max(0, expansion)
-        let clampedVisibility = max(0, visibility)
-        let targetWidth =
-            compact.frame.width + (expanded.frame.width - compact.frame.width) * clampedExpansion
-        let targetHeight =
-            compact.frame.height + (expanded.frame.height - compact.frame.height) * clampedExpansion
-        if hasPhysicalNotch {
-            return CGSize(
-                width: max(0, notchWidth + (targetWidth - notchWidth) * clampedVisibility),
-                height: max(0, topHeight + (targetHeight - topHeight) * clampedVisibility)
-            )
-        }
-        return CGSize(
-            width: max(0, targetWidth * (0.86 + 0.14 * clampedVisibility)),
-            height: max(0, targetHeight * clampedVisibility)
-        )
-    }
-
-    func contains(_ point: CGPoint, in windowFrame: CGRect, isExpanded: Bool) -> Bool {
-        let expansion: CGFloat = isExpanded ? 1 : 0
-        let currentSize = size(expansion: expansion, visibility: 1)
-        let rect = CGRect(origin: .zero, size: currentSize)
-        let local = CGPoint(
-            x: point.x - (windowFrame.midX - currentSize.width / 2),
-            y: windowFrame.maxY - point.y
-        )
-        return NotchSurface(hasPhysicalNotch: hasPhysicalNotch, expansion: expansion)
-            .path(in: rect).contains(local)
-    }
-}
-
 @MainActor
 final class NotchModel: ObservableObject {
     @Published var state = NotchState()
@@ -68,6 +26,12 @@ private final class NotchHostingView: NSHostingView<NotchView> {
 
 @MainActor
 final class NotchPanelController {
+    private static let activePollInterval: TimeInterval = 1.0 / 60
+    private static let idlePollInterval: TimeInterval = 1.0 / 8
+    private static let nearPanelMargin: CGFloat = 120
+    private static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
+    private static let screenUnlockedNotification = Notification.Name("com.apple.screenIsUnlocked")
+
     private let model = NotchModel()
     private let panel = NonActivatingPanel(
         contentRect: .zero,
@@ -79,8 +43,12 @@ final class NotchPanelController {
     private var timer: Timer?
     private var hideTimer: Timer?
     private var screens: [NotchScreen] = []
-    private var activePreview: Expression?
     private var lastConnection: BridgeConnection = .disconnected
+    private var isPollingSuspended = false
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
+
+    var activePreview: AvatarExpression? { controller.preview }
     var didDismissPreview: (() -> Void)?
     var didChangeConnection: ((BridgeConnection) -> Void)?
 
@@ -107,6 +75,7 @@ final class NotchPanelController {
             ))
         hostingView.sizingOptions = []
         panel.contentView = hostingView
+        observeSystemActivity()
         updateScreens()
     }
 
@@ -117,13 +86,12 @@ final class NotchPanelController {
         tick()
     }
 
-    func showPreview(_ expression: Expression?) {
-        activePreview = expression
+    func showPreview(_ expression: AvatarExpression?) {
         if expression != nil {
             model.startedAt = .now
         }
         let now = ProcessInfo.processInfo.systemUptime
-        controller.setPreview(expression?.avatarExpression, at: now)
+        controller.setPreview(expression, at: now)
         syncModel()
         tick()
     }
@@ -146,6 +114,59 @@ final class NotchPanelController {
         }
     }
 
+    private func observeSystemActivity() {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.suspendPolling() }
+            }
+        )
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.resumePolling() }
+            }
+        )
+
+        let distributedCenter = DistributedNotificationCenter.default()
+        distributedObservers.append(
+            distributedCenter.addObserver(
+                forName: Self.screenLockedNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.suspendPolling() }
+            }
+        )
+        distributedObservers.append(
+            distributedCenter.addObserver(
+                forName: Self.screenUnlockedNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.resumePolling() }
+            }
+        )
+    }
+
+    private func suspendPolling() {
+        isPollingSuspended = true
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func resumePolling() {
+        isPollingSuspended = false
+        tick()
+    }
+
     private func expand() {
         let now = ProcessInfo.processInfo.systemUptime
         controller.expand(at: now)
@@ -154,7 +175,7 @@ final class NotchPanelController {
     }
 
     private func focus(_ agent: PresentedAgent) {
-        let target = NotchAgentTarget(address: agent.address, isDismissed: agent.isDismissed)
+        let target = NotchAgentTarget(address: agent.address)
         let nextMode = controller.selectAgent(target, mode: controller.state.mode)
         if nextMode != .expanded {
             controller.collapse(at: ProcessInfo.processInfo.systemUptime)
@@ -165,12 +186,10 @@ final class NotchPanelController {
 
     private func dismiss(_ agent: PresentedAgent) {
         let now = ProcessInfo.processInfo.systemUptime
-        let hadPreview = activePreview != nil
+        let hadPreview = controller.preview != nil
         controller.dismiss(agentAddress: agent.address, at: now)
-        if hadPreview && controller.state.mode == .hidden {
-            activePreview = nil
+        if hadPreview && controller.preview == nil {
             didDismissPreview?()
-            return
         }
         syncModel()
         tick()
@@ -229,14 +248,7 @@ final class NotchPanelController {
 
         let mode = controller.state.mode
         guard mode != .hidden else {
-            if panel.isVisible && model.geometry != nil {
-                beginExitAnimation()
-            } else {
-                hidePanel()
-            }
-            if controller.state.connection == .connected {
-                scheduleTick(after: 1.0)
-            }
+            handleHiddenMode()
             return
         }
 
@@ -248,23 +260,55 @@ final class NotchPanelController {
             hidePanel()
             return
         }
-        var lockedGeometry = controller
-        let targetScreen = screens.filter { $0.id == target.screenID }
-        guard
-            let compact = lockedGeometry.update(screens: targetScreen, pointer: pointer, mode: .compact),
-            let expanded = lockedGeometry.update(screens: targetScreen, pointer: pointer, mode: .expanded)
-        else { return }
+        guard let geometry = geometry(for: target.screenID, pointer: pointer) else {
+            return
+        }
 
-        let geometry = NotchGeometry(compact: compact, expanded: expanded)
-        let frame = expanded.frame
+        let frame = geometry.expanded.frame
         let isInside = geometry.contains(pointer, in: frame, isExpanded: mode == .expanded)
         controller.setHovering(isInside, at: now)
         controller.tick(at: now)
         syncModel()
 
-        let currentMode = controller.state.mode
-        let shouldExpand = currentMode == .expanded
+        let shouldExpand = controller.state.mode == .expanded
+        updatePanelPresentation(
+            geometry: geometry,
+            frame: frame,
+            pointer: pointer,
+            shouldExpand: shouldExpand
+        )
+        scheduleNextPoll(shouldExpand: shouldExpand, frame: frame, pointer: pointer)
+    }
 
+    private func handleHiddenMode() {
+        if panel.isVisible && model.geometry != nil {
+            beginExitAnimation()
+        } else {
+            hidePanel()
+        }
+        if controller.state.connection == .connected {
+            scheduleTick(after: 1.0)
+        }
+    }
+
+    private func geometry(for screenID: UInt32, pointer: CGPoint) -> NotchGeometry? {
+        var probe = controller
+        let targetScreen = screens.filter { $0.id == screenID }
+        guard
+            let compact = probe.update(screens: targetScreen, pointer: pointer, mode: .compact),
+            let expanded = probe.update(screens: targetScreen, pointer: pointer, mode: .expanded)
+        else {
+            return nil
+        }
+        return NotchGeometry(compact: compact, expanded: expanded)
+    }
+
+    private func updatePanelPresentation(
+        geometry: NotchGeometry,
+        frame: CGRect,
+        pointer: CGPoint,
+        shouldExpand: Bool
+    ) {
         if model.geometry != geometry {
             model.geometry = geometry
         }
@@ -302,13 +346,16 @@ final class NotchPanelController {
                 }
             }
         }
+    }
 
-        let nearPanel = frame.insetBy(dx: -120, dy: -120).contains(pointer)
-        let interval: TimeInterval = nearPanel ? 1.0 / 30 : 0.1
+    private func scheduleNextPoll(shouldExpand: Bool, frame: CGRect, pointer: CGPoint) {
+        let nearPanel = frame.insetBy(dx: -Self.nearPanelMargin, dy: -Self.nearPanelMargin).contains(pointer)
+        let interval = (shouldExpand || nearPanel) ? Self.activePollInterval : Self.idlePollInterval
         scheduleTick(after: interval)
     }
 
     private func scheduleTick(after interval: TimeInterval) {
+        guard !isPollingSuspended else { return }
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }

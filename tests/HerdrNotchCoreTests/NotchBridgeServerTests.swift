@@ -209,9 +209,9 @@ struct NotchBridgeServerTests {
         #expect(box.state == expectedState)
     }
 
-    @Test func bridgeConnectivityTitleTracksLiveSnapshotsAndTimeout() async throws {
+    @Test func bridgeConnectivityTracksLiveSnapshotsAndTimeout() async throws {
         let box = LockedController()
-        #expect(box.state.connection.menuBarTitle == "Bridge: Waiting for Herdr")
+        #expect(box.state.connection == .disconnected)
 
         let server = NotchBridgeServer(port: 0) { snapshot in
             box.receive(snapshot, at: snapshot.sentAt / 1000)
@@ -231,11 +231,9 @@ struct NotchBridgeServerTests {
         let response = try await post(url: url, body: Data(heartbeat.utf8))
         #expect(response.statusCode == 200)
         #expect(box.state.connection == .connected)
-        #expect(box.state.connection.menuBarTitle == "Bridge: Connected")
 
         box.tick(at: 40)
         #expect(box.state.connection == .disconnected)
-        #expect(box.state.connection.menuBarTitle == "Bridge: Waiting for Herdr")
     }
 
     private func post(url: URL, body: Data) async throws -> HTTPURLResponse {

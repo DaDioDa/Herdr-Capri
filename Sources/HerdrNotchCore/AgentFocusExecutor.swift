@@ -6,11 +6,9 @@ public protocol AgentFocusExecutor: Sendable {
 
 public struct NotchAgentTarget: Equatable, Sendable {
     public let address: String
-    public let isDismissed: Bool
 
-    public init(address: String, isDismissed: Bool = false) {
+    public init(address: String) {
         self.address = address
-        self.isDismissed = isDismissed
     }
 }
 

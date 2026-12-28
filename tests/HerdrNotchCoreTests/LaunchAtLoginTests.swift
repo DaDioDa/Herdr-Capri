@@ -60,12 +60,12 @@ struct LaunchAtLoginTests {
         #expect(controller.isEnabled == false)
     }
 
-    @Test func requiresApprovalReflectsMenuTitleAndRetriesRegistration() {
+    @Test func requiresApprovalReflectsStatusAndRetriesRegistration() {
         let service = StubLaunchAtLoginService(status: .requiresApproval)
         service.statusAfterRegister = .requiresApproval
         let controller = LaunchAtLoginController(service: service)
 
-        #expect(controller.menuBarTitle == "Launch at Login (Approval Needed)")
+        #expect(controller.status == .requiresApproval)
         #expect(controller.isEnabled == false)
 
         let result = controller.toggle()
@@ -85,12 +85,5 @@ struct LaunchAtLoginTests {
         #expect(service.registerCount == 1)
         #expect(result == .notRegistered)
         #expect(controller.isEnabled == false)
-    }
-
-    @Test func audioPreferenceDefaultsToSilentLeavingSoundsToHerdr() {
-        let preference = NotchAudioPreference.default
-
-        #expect(preference.isEnabled == false)
-        #expect(preference.menuBarTitle == "Notification Sound: Off (Handled by Herdr)")
     }
 }

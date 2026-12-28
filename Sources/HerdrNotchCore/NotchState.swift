@@ -34,13 +34,6 @@ public enum AvatarExpression: String, Codable, Equatable, Hashable, Sendable, Ca
 public enum BridgeConnection: Equatable, Sendable {
     case disconnected
     case connected
-
-    public var menuBarTitle: String {
-        switch self {
-        case .disconnected: "Bridge: Waiting for Herdr"
-        case .connected: "Bridge: Connected"
-        }
-    }
 }
 
 public struct HerdrWindow: Codable, Equatable, Sendable {
@@ -97,6 +90,20 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
         self.title = title
         self.focused = focused
     }
+
+    public func withStatus(_ status: AgentStatus) -> AgentSnapshot {
+        AgentSnapshot(
+            address: address,
+            status: status,
+            since: since,
+            seq: seq,
+            spaceName: spaceName,
+            tabName: tabName,
+            programName: programName,
+            title: title,
+            focused: focused
+        )
+    }
 }
 
 public struct HerdrSnapshot: Codable, Equatable, Sendable {
@@ -133,6 +140,23 @@ public struct PresentedAgent: Equatable, Identifiable, Sendable {
     public var isDismissible: Bool {
         (status == .blocked || status == .done) && !isDismissed
     }
+    public var startedAt: Date? {
+        since.map { Date(timeIntervalSince1970: $0 / 1000) }
+    }
+
+    public init(snapshot: AgentSnapshot, isDismissed: Bool) {
+        self.init(
+            address: snapshot.address,
+            status: snapshot.status,
+            since: snapshot.since,
+            seq: snapshot.seq,
+            spaceName: snapshot.spaceName,
+            tabName: snapshot.tabName,
+            programName: snapshot.programName,
+            title: snapshot.title,
+            isDismissed: isDismissed
+        )
+    }
 
     public init(
         address: String,
@@ -163,6 +187,14 @@ public struct NotchState: Equatable, Sendable {
     public let avatar: AvatarExpression?
     public let showsBlockedCue: Bool
     public let agents: [PresentedAgent]
+
+    public var primaryAvatar: AvatarExpression? {
+        avatar ?? agents.first?.status.avatarExpression
+    }
+
+    public func activeCount(for expression: AvatarExpression) -> Int {
+        agents.count { !$0.isDismissed && $0.status.avatarExpression == expression }
+    }
 
     public init(
         mode: NotchMode = .hidden,

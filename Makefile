@@ -1,6 +1,6 @@
-.PHONY: lint lint-swift lint-js lint-design lint-issues test test-swift test-js check package install-bridge
+.PHONY: lint lint-swift lint-js lint-design lint-issues lint-shared-constants test test-swift test-js check package install-bridge
 
-lint: lint-swift lint-js lint-design lint-issues
+lint: lint-swift lint-js lint-design lint-issues lint-shared-constants
 
 test: test-swift test-js
 
@@ -36,6 +36,9 @@ lint-design:
 
 lint-issues:
 	node scripts/lint-issues.mjs
+
+lint-shared-constants:
+	node scripts/lint-shared-constants.mjs
 
 test-swift:
 	@set -eu; \

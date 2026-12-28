@@ -1,6 +1,12 @@
-.PHONY: lint lint-swift lint-js lint-design
+.PHONY: lint lint-swift lint-js lint-design package install-bridge
 
 lint: lint-swift lint-js lint-design
+
+package:
+	node scripts/package-app.mjs
+
+install-bridge:
+	node scripts/install-notch-bridge.mjs
 
 lint-swift:
 	@set -eu; \

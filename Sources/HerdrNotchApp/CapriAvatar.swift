@@ -47,9 +47,18 @@ enum CapriSprites {
         uniqueKeysWithValues: Expression.allCases.map { ($0, loadFrames(for: $0)) }
     )
 
+    private static let resourceBundle: Bundle = {
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("HerdrNotch_HerdrNotchApp.bundle"),
+            let bundle = Bundle(url: url)
+        {
+            return bundle
+        }
+        return Bundle.module
+    }()
+
     private static func loadFrames(for expression: Expression) -> [CGImage] {
         guard
-            let url = Bundle.module.url(
+            let url = resourceBundle.url(
                 forResource: "\(expression.rawValue)-sheet-2048x576",
                 withExtension: "png",
                 subdirectory: "Resources"

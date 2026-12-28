@@ -1,5 +1,6 @@
 import AppKit
 import HerdrNotchCore
+import ServiceManagement
 
 @main
 enum HerdrNotchApp {
@@ -14,13 +15,40 @@ enum HerdrNotchApp {
     }
 }
 
+private struct SMAppServiceLaunchAtLoginService: LaunchAtLoginService {
+    var status: LaunchAtLoginStatus {
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            .enabled
+        case .notRegistered:
+            .notRegistered
+        case .requiresApproval:
+            .requiresApproval
+        case .notFound:
+            .notFound
+        @unknown default:
+            .notFound
+        }
+    }
+
+    func register() throws {
+        try SMAppService.mainApp.register()
+    }
+
+    func unregister() throws {
+        try SMAppService.mainApp.unregister()
+    }
+}
+
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var panel: NotchPanelController?
     private var bridgeServer: NotchBridgeServer?
     private var connection: BridgeConnection = .disconnected
     private var preview: Expression?
+    private let launchAtLogin = LaunchAtLoginController(service: SMAppServiceLaunchAtLoginService())
+    private let audioPreference = NotchAudioPreference.default
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let panel = NotchPanelController()
@@ -59,6 +87,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         bridgeServer?.stop()
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        populateMenu(menu)
+    }
+
     private func setConnection(_ connection: BridgeConnection) {
         guard self.connection != connection else { return }
         self.connection = connection
@@ -72,8 +104,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateMenu() {
-        let menu = NSMenu()
+        let menu = statusItem?.menu ?? NSMenu()
+        menu.delegate = self
         menu.autoenablesItems = false
+        populateMenu(menu)
+        if statusItem?.menu !== menu {
+            statusItem?.menu = menu
+        }
+    }
+
+    private func populateMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
 
         let bridge = NSMenuItem(title: connection.menuBarTitle, action: nil, keyEquivalent: "")
         bridge.isEnabled = false
@@ -98,11 +139,24 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(clear)
         menu.addItem(.separator())
 
+        let loginItem = NSMenuItem(
+            title: launchAtLogin.menuBarTitle,
+            action: #selector(toggleLaunchAtLogin),
+            keyEquivalent: ""
+        )
+        loginItem.target = self
+        loginItem.state = launchAtLogin.isEnabled ? .on : .off
+        menu.addItem(loginItem)
+
+        let audioItem = NSMenuItem(title: audioPreference.menuBarTitle, action: nil, keyEquivalent: "")
+        audioItem.isEnabled = false
+        menu.addItem(audioItem)
+        menu.addItem(.separator())
+
         let quit = NSMenuItem(
             title: "Quit Herdr Notch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
-        statusItem?.menu = menu
     }
 
     @objc private func selectPreview(_ sender: NSMenuItem) {
@@ -114,6 +168,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func clearPreview() {
         setPreview(nil)
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        launchAtLogin.toggle()
+        updateMenu()
     }
 
     @objc private func updateScreens() {

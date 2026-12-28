@@ -2,5 +2,6 @@ mods/*/gpui-kit.d.ts
 mods/*/jsconfig.json
 design/pages/
 .build/
+dist/
 reff/
 /node_modules/

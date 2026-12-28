@@ -4,6 +4,7 @@
 
 - Always communicate with the user in Traditional Chinese (Taiwan) (`正體中文（臺灣）`).
 - Think and reason in English internally.
+- To ask the user a question, use the CLI's interaction tool: Claude Code `AskUserQuestion`, Codex CLI `request_user_input`, Antigravity CLI `ask_question`. Always use it in grilling sessions.
 
 ## Coding Standards
 

@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { defaultRunCommand, isEntrypoint } from "./cli-helpers.mjs";
 
 const DEFAULT_APP_NAME = "Herdr Notch";
 const DEFAULT_EXECUTABLE_NAME = "herdr-notch";
@@ -10,9 +9,6 @@ const DEFAULT_BUNDLE_IDENTIFIER = "com.herdr.notch";
 const DEFAULT_VERSION = "0.1.0";
 const DEFAULT_BUILD_NUMBER = "1";
 const RESOURCE_BUNDLE_NAME = "HerdrNotch_HerdrNotchApp.bundle";
-
-const defaultRunCommand = (cmd, args, cwd) =>
-  execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 const escapeXml = (value) =>
   String(value)
@@ -102,10 +98,7 @@ export function packageApp({
   return { appPath, plistPath, executablePath, resourceBundlePath };
 }
 
-const isEntrypoint =
-  process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   const result = packageApp();
   console.log(`Packaged ${result.appPath}`);
 }

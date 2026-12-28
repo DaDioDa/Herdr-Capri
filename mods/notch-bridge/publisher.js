@@ -34,7 +34,7 @@ export const createPublisher = ({ post, now }) => {
       try {
         await post({ sentAt, ...state });
       } catch {
-        return;
+        void 0;
       }
     },
   };

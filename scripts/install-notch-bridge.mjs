@@ -1,25 +1,23 @@
-import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { defaultRunCommand, isEntrypoint } from "./cli-helpers.mjs";
 
+const MOD_NAME = "notch-bridge";
 const EXCLUDED_FILES = new Set(["gpui-kit.d.ts", "jsconfig.json"]);
 
 const ZERO_FOOTPRINT_BLOCK = JSON.stringify(
   {
-    id: "notch-bridge",
+    id: MOD_NAME,
     type: "block",
-    content: { mod: "notch-bridge" },
+    content: { mod: MOD_NAME },
     size: { px: 0 },
   },
   null,
   2,
 );
-
-const defaultRunCommand = (cmd, args) =>
-  execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 const inspectLayouts = (herdrConfigDir) => {
   const layoutsDir = join(herdrConfigDir, "layouts");
@@ -41,7 +39,7 @@ const inspectLayouts = (herdrConfigDir) => {
     if (parsed && typeof parsed === "object" && "cloned_from" in parsed) {
       clonedLayouts.push(layoutPath);
     }
-    if (JSON.stringify(parsed).includes('"mod":"notch-bridge"')) {
+    if (JSON.stringify(parsed).includes(`"mod":"${MOD_NAME}"`)) {
       mountedInLayouts.push(layoutPath);
     }
   }
@@ -51,7 +49,7 @@ const inspectLayouts = (herdrConfigDir) => {
 const formatInstructions = ({ targetModDir, clonedLayouts, mountedInLayouts }) => {
   if (mountedInLayouts.length > 0) {
     const names = mountedInLayouts.map((p) => basename(p)).join(", ");
-    return `Installed notch-bridge to ${targetModDir}.\nAlready mounted in: ${names}.`;
+    return `Installed ${MOD_NAME} to ${targetModDir}.\nAlready mounted in: ${names}.`;
   }
 
   const targetHint =
@@ -60,7 +58,7 @@ const formatInstructions = ({ targetModDir, clonedLayouts, mountedInLayouts }) =
       : "Add this zero-footprint block to your Herdr layout JSON:";
 
   return [
-    `Installed and verified notch-bridge at ${targetModDir}.`,
+    `Installed and verified ${MOD_NAME} at ${targetModDir}.`,
     targetHint,
     "",
     ZERO_FOOTPRINT_BLOCK,
@@ -68,7 +66,7 @@ const formatInstructions = ({ targetModDir, clonedLayouts, mountedInLayouts }) =
 };
 
 export function installNotchBridge({
-  sourceModDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "mods", "notch-bridge"),
+  sourceModDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "mods", MOD_NAME),
   herdrConfigDir = join(homedir(), ".config", "herdr-app"),
   herdrAppBin = join(homedir(), ".local", "bin", "herdr-app"),
   runCommand = defaultRunCommand,
@@ -76,17 +74,39 @@ export function installNotchBridge({
   if (!existsSync(sourceModDir)) {
     throw new Error(`Source mod directory not found at ${sourceModDir}`);
   }
+  if (runCommand === defaultRunCommand && !existsSync(herdrAppBin)) {
+    throw new Error(`herdr-app binary not found at ${herdrAppBin}`);
+  }
 
-  const targetModDir = join(herdrConfigDir, "mods", "notch-bridge");
-  rmSync(targetModDir, { recursive: true, force: true });
-  mkdirSync(targetModDir, { recursive: true });
+  const modsDir = join(herdrConfigDir, "mods");
+  const targetModDir = join(modsDir, MOD_NAME);
+  const backupModDir = join(modsDir, `.${MOD_NAME}.backup-${process.pid}`);
+  mkdirSync(modsDir, { recursive: true });
 
-  cpSync(sourceModDir, targetModDir, {
-    recursive: true,
-    filter: (sourcePath) => !EXCLUDED_FILES.has(basename(sourcePath)),
-  });
+  const hadExisting = existsSync(targetModDir);
+  if (hadExisting) {
+    rmSync(backupModDir, { recursive: true, force: true });
+    renameSync(targetModDir, backupModDir);
+  }
 
-  runCommand(herdrAppBin, ["check", targetModDir]);
+  try {
+    mkdirSync(targetModDir, { recursive: true });
+    cpSync(sourceModDir, targetModDir, {
+      recursive: true,
+      filter: (sourcePath) => !EXCLUDED_FILES.has(basename(sourcePath)),
+    });
+    runCommand(herdrAppBin, ["check", targetModDir]);
+  } catch (error) {
+    rmSync(targetModDir, { recursive: true, force: true });
+    if (hadExisting && existsSync(backupModDir)) {
+      renameSync(backupModDir, targetModDir);
+    }
+    throw error;
+  }
+
+  if (hadExisting) {
+    rmSync(backupModDir, { recursive: true, force: true });
+  }
 
   const { clonedLayouts, mountedInLayouts } = inspectLayouts(herdrConfigDir);
   const instructions = formatInstructions({ targetModDir, clonedLayouts, mountedInLayouts });
@@ -94,10 +114,7 @@ export function installNotchBridge({
   return { targetModDir, clonedLayouts, mountedInLayouts, instructions };
 }
 
-const isEntrypoint =
-  process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-
-if (isEntrypoint) {
+if (isEntrypoint(import.meta.url)) {
   const result = installNotchBridge();
   console.log(result.instructions);
 }

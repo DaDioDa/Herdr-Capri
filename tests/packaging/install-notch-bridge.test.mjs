@@ -87,6 +87,9 @@ test("installNotchBridge recognizes an already-mounted layout and propagates her
     assert.deepEqual(mountedResult.mountedInLayouts, [layoutPath]);
     assert.ok(mountedResult.instructions.includes("Already mounted in: my-main.json"));
 
+    const targetDir = join(herdrConfigDir, "mods", "notch-bridge");
+    writeFileSync(join(targetDir, "main.js"), "export default class PreviousBridge {}\n");
+
     assert.throws(
       () =>
         installNotchBridge({
@@ -99,6 +102,8 @@ test("installNotchBridge recognizes an already-mounted layout and propagates her
         }),
       /herdr-app check failed/,
     );
+
+    assert.equal(readFileSync(join(targetDir, "main.js"), "utf8"), "export default class PreviousBridge {}\n");
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

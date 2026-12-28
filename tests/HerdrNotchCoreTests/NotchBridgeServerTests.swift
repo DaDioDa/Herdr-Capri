@@ -117,11 +117,11 @@ struct NotchBridgeServerTests {
             """
         let doneResponse = try await post(url: url, body: Data(doneBody.utf8))
         #expect(doneResponse.statusCode == 200)
-        #expect(box.state.mode == .expanded)
+        #expect(box.state.mode == .compact)
         #expect(box.state.avatar == .done)
         #expect(box.state.showsBlockedCue == false)
-        let expandedPresentation = try #require(box.presentation(screen: screen, pointer: pointer))
-        #expect(expandedPresentation.frame.width == 424)
+        let donePresentation = try #require(box.presentation(screen: screen, pointer: pointer))
+        #expect(donePresentation.frame.width == 344)
 
         let viewedBody = """
             {

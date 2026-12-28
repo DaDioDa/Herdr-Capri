@@ -47,7 +47,6 @@ private struct AgentStatusToken: Equatable, Hashable, Sendable {
 }
 
 public struct NotchController: Sendable {
-    private static let doneExpandDuration: TimeInterval = 5.0
     private static let stalenessWindow: TimeInterval = 30.0
     private static let hoverEnterDelay: TimeInterval = 0.14
     private static let hoverLeaveGrace: TimeInterval = 0.5
@@ -57,9 +56,7 @@ public struct NotchController: Sendable {
     private let focusExecutor: (any AgentFocusExecutor)?
     private var latestSnapshot: HerdrSnapshot?
     private var staleAt: TimeInterval?
-    private var previousTokens: [String: AgentStatusToken] = [:]
     private var dismissedTokens: [String: AgentStatusToken] = [:]
-    private var transientExpandUntil: TimeInterval?
     private var isUserExpanded = false
     private var isHovering = false
     private var hoverExpandAt: TimeInterval?
@@ -75,17 +72,12 @@ public struct NotchController: Sendable {
         if let staleAt, now + Self.clockEpsilon >= staleAt {
             self.staleAt = nil
             latestSnapshot = nil
-            previousTokens = [:]
             dismissedTokens = [:]
-            transientExpandUntil = nil
             if preview == nil {
                 isUserExpanded = false
                 hoverExpandAt = nil
                 hoverCollapseAt = nil
             }
-        }
-        if let deadline = transientExpandUntil, now + Self.clockEpsilon >= deadline {
-            transientExpandUntil = nil
         }
         if let expandAt = hoverExpandAt, now + Self.clockEpsilon >= expandAt {
             hoverExpandAt = nil
@@ -98,7 +90,6 @@ public struct NotchController: Sendable {
             hoverCollapseAt = nil
             if !isHovering {
                 isUserExpanded = false
-                transientExpandUntil = nil
             }
         }
         recomputeState(at: now)
@@ -114,7 +105,6 @@ public struct NotchController: Sendable {
 
     public mutating func collapse(at now: TimeInterval) {
         isUserExpanded = false
-        transientExpandUntil = nil
         hoverExpandAt = nil
         hoverCollapseAt = nil
         recomputeState(at: now)
@@ -141,7 +131,6 @@ public struct NotchController: Sendable {
         isUserExpanded = false
         hoverExpandAt = nil
         hoverCollapseAt = nil
-        transientExpandUntil = nil
         recomputeState(at: now)
     }
 
@@ -155,9 +144,6 @@ public struct NotchController: Sendable {
         }
         guard agent.status == .blocked || agent.status == .done else { return }
         dismissedTokens[agent.address] = AgentStatusToken(status: agent.status, seq: agent.seq)
-        if agent.status == .done {
-            transientExpandUntil = nil
-        }
         recomputeState(at: now)
     }
 
@@ -171,20 +157,8 @@ public struct NotchController: Sendable {
             currentTokens[address] == token
         }
 
-        let hasNewDoneOutsideHerdr =
-            !snapshot.window.active
-            && snapshot.agents.contains { agent in
-                guard agent.status == .done else { return false }
-                let token = AgentStatusToken(status: agent.status, seq: agent.seq)
-                return previousTokens[agent.address] != token
-            }
-
-        previousTokens = currentTokens
         latestSnapshot = snapshot
         staleAt = now + Self.stalenessWindow
-        if hasNewDoneOutsideHerdr {
-            transientExpandUntil = now + Self.doneExpandDuration
-        }
         recomputeState(at: now)
     }
 
@@ -300,14 +274,11 @@ public struct NotchController: Sendable {
             !isSuppressed($0, snapshot: snapshot) && !isDismissed($0)
         }
         let avatar = alertable.first?.status.avatarExpression
-        let isTransientlyExpanded = transientExpandUntil.map { now < $0 } ?? false
         let mode: NotchMode
         if isUserExpanded && !presented.isEmpty {
             mode = .expanded
         } else if alertable.isEmpty {
             mode = .hidden
-        } else if isTransientlyExpanded {
-            mode = .expanded
         } else {
             mode = .compact
         }

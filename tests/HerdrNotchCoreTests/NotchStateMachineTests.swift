@@ -173,7 +173,7 @@ struct NotchStateMachineTests {
         #expect(controller.state.agents.isEmpty)
     }
 
-    @Test func doneTransitionOutsideHerdrExpandsTransientlyThenFoldsToCompact() {
+    @Test func doneTransitionOutsideHerdrStaysCompactUntilHovered() {
         var controller = NotchController()
         let working = HerdrSnapshot(
             sentAt: 1000,
@@ -216,19 +216,14 @@ struct NotchStateMachineTests {
             ]
         )
         controller.receive(done, at: 10)
-        #expect(controller.state.mode == .expanded)
-        #expect(controller.state.avatar == .done)
-
-        controller.tick(at: 14.9)
-        #expect(controller.state.mode == .expanded)
-
-        controller.tick(at: 15.0)
         #expect(controller.state.mode == .compact)
         #expect(controller.state.avatar == .done)
         #expect(controller.state.agents.count == 1)
 
-        controller.receive(done, at: 20)
-        #expect(controller.state.mode == .compact)
+        controller.setHovering(true, at: 11)
+        controller.tick(at: 11.2)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.avatar == .done)
     }
 
     @Test func frontmostHerdrFocusedOnTargetAgentSuppressesPopOutAlerts() {
@@ -402,7 +397,7 @@ struct NotchStateMachineTests {
         #expect(controller.state.agents.first?.isDismissed == false)
     }
 
-    @Test func dismissingDoneAgentClearsTransientExpandAndStepsDownToHidden() {
+    @Test func dismissingDoneAgentStepsDownToHidden() {
         var controller = NotchController()
         let done = HerdrSnapshot(
             sentAt: 10000,
@@ -423,7 +418,7 @@ struct NotchStateMachineTests {
             ]
         )
         controller.receive(done, at: 10)
-        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.mode == .compact)
 
         controller.dismiss(agentAddress: "a1", at: 11)
         #expect(controller.state.mode == .hidden)

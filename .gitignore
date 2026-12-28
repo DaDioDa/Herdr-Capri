@@ -3,3 +3,4 @@ mods/*/jsconfig.json
 design/pages/
 .build/
 reff/
+/node_modules/

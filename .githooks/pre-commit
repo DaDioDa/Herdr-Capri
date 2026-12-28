@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+if ! git cat-file -e :Makefile 2>/dev/null; then
+    exec make lint
+fi
+
+snapshot="$(mktemp -d)"
+trap 'rm -rf -- "$snapshot"' EXIT
+git checkout-index --all --prefix="$snapshot/"
+ln -s "$PWD/node_modules" "$snapshot/node_modules"
+make -C "$snapshot" lint

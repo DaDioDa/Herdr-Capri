@@ -1,0 +1,14 @@
+{
+  "name": "herdr-notch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint:js": "eslint --max-warnings 0 eslint.config.mjs \"mods/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "tree-sitter-wasms": "0.1.13",
+    "web-tree-sitter": "0.22.6"
+  }
+}

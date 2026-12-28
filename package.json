@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint:js": "eslint --max-warnings 0 eslint.config.mjs \"mods/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\""
+    "lint:js": "eslint --max-warnings 0 eslint.config.mjs \"mods/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.{js,mjs}\"",
+    "test:js": "node --test \"tests/**/*.test.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

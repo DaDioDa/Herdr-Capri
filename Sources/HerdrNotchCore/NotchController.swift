@@ -42,8 +42,19 @@ public struct NotchPresentation: Equatable, Sendable {
 
 public struct NotchController: Sendable {
     private var screenID: UInt32?
+    private let focusExecutor: (any AgentFocusExecutor)?
 
-    public init() {}
+    public init(focusExecutor: (any AgentFocusExecutor)? = nil) {
+        self.focusExecutor = focusExecutor
+    }
+
+    public func selectAgent(_ target: NotchAgentTarget, mode: NotchMode) -> NotchMode {
+        guard !target.address.allSatisfy(\.isWhitespace) else {
+            return mode
+        }
+        focusExecutor?.focusAgent(at: target.address)
+        return mode == .expanded ? .compact : mode
+    }
 
     public mutating func update(
         screens: [NotchScreen],

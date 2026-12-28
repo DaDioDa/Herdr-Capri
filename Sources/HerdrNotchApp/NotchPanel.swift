@@ -58,7 +58,7 @@ final class NotchPanelController {
         backing: .buffered,
         defer: true
     )
-    private var geometry = NotchController()
+    private var geometry: NotchController
     private var mode = NotchMode.hidden
     private var pointerEnteredAt: TimeInterval?
     private var pointerLeftAt: TimeInterval?
@@ -69,7 +69,8 @@ final class NotchPanelController {
     private var screens: [NotchScreen] = []
     var didDismissPreview: (() -> Void)?
 
-    init() {
+    init(focusExecutor: any AgentFocusExecutor = MacOSHerdrFocusExecutor.make()) {
+        self.geometry = NotchController(focusExecutor: focusExecutor)
         panel.title = "Herdr Notch"
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -86,6 +87,7 @@ final class NotchPanelController {
             rootView: NotchView(
                 model: model,
                 expand: { [weak self] in self?.expand() },
+                focus: { [weak self] agent in self?.focus(agent) },
                 dismiss: { [weak self] agent in self?.dismiss(agent) }
             ))
         hostingView.sizingOptions = []
@@ -137,6 +139,14 @@ final class NotchPanelController {
     private func expand() {
         guard mode == .compact else { return }
         mode = .expanded
+        pointerLeftAt = nil
+        tick()
+    }
+
+    private func focus(_ agent: PreviewAgent) {
+        let target = NotchAgentTarget(address: agent.address, isDismissed: agent.isDismissed)
+        mode = geometry.selectAgent(target, mode: mode)
+        pointerEnteredAt = nil
         pointerLeftAt = nil
         tick()
     }

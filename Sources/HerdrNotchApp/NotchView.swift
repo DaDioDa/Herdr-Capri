@@ -19,7 +19,18 @@ struct NotchSurface: Shape {
 struct PreviewAgent: Identifiable {
     let expression: Expression
     let startedAt: Date
+    let isDismissed: Bool
     var id: Expression { expression }
+
+    init(expression: Expression, startedAt: Date, isDismissed: Bool = false) {
+        self.expression = expression
+        self.startedAt = startedAt
+        self.isDismissed = isDismissed
+    }
+
+    var address: String {
+        "preview/\(space)"
+    }
 
     var space: String {
         switch expression {
@@ -49,6 +60,7 @@ struct PreviewAgent: Identifiable {
 struct NotchView: View {
     @ObservedObject var model: NotchModel
     let expand: () -> Void
+    let focus: (PreviewAgent) -> Void
     let dismiss: (PreviewAgent) -> Void
 
     var body: some View {
@@ -124,7 +136,7 @@ struct NotchView: View {
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(model.agents) { agent in
-                        AgentRow(agent: agent, dismiss: { dismiss(agent) })
+                        AgentRow(agent: agent, focus: { focus(agent) }, dismiss: { dismiss(agent) })
                     }
                 }
             }
@@ -137,31 +149,40 @@ struct NotchView: View {
 
 private struct AgentRow: View {
     let agent: PreviewAgent
+    let focus: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(agent.expression.color)
-                .frame(width: 8, height: 8)
-                .frame(width: 16)
-                .accessibilityLabel(agent.expression.title)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(agent.space)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(agent.program)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.68))
+            Button(action: focus) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(agent.expression.color)
+                        .frame(width: 8, height: 8)
+                        .frame(width: 16)
+                        .accessibilityLabel(agent.expression.title)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(agent.space)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(agent.program)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    TimelineView(.periodic(from: agent.startedAt, by: 1)) { context in
+                        let elapsed =
+                            agent.elapsedAtStart + Int(max(0, context.date.timeIntervalSince(agent.startedAt)))
+                        Text(elapsed < 60 ? "\(elapsed)s" : "\(elapsed / 60)m")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.56))
+                    }
+                }
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            TimelineView(.periodic(from: agent.startedAt, by: 1)) { context in
-                let elapsed = agent.elapsedAtStart + Int(max(0, context.date.timeIntervalSince(agent.startedAt)))
-                Text(elapsed < 60 ? "\(elapsed)s" : "\(elapsed / 60)m")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.56))
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Focus \(agent.space)")
             if agent.expression != .working {
                 Button(action: dismiss) {
                     Text("×")
@@ -179,5 +200,6 @@ private struct AgentRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .opacity(agent.isDismissed ? 0.5 : 1)
     }
 }

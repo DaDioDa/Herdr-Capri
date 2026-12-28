@@ -1,3 +1,4 @@
+import HerdrNotchCore
 import SwiftUI
 
 struct NotchSurface: Shape {
@@ -16,56 +17,18 @@ struct NotchSurface: Shape {
     }
 }
 
-struct PreviewAgent: Identifiable {
-    let expression: Expression
-    let startedAt: Date
-    let isDismissed: Bool
-    var id: Expression { expression }
-
-    init(expression: Expression, startedAt: Date, isDismissed: Bool = false) {
-        self.expression = expression
-        self.startedAt = startedAt
-        self.isDismissed = isDismissed
-    }
-
-    var address: String {
-        "preview/\(space)"
-    }
-
-    var space: String {
-        switch expression {
-        case .blocked: "herdr-notch"
-        case .done: "herdr-core"
-        case .working: "docs-site"
-        }
-    }
-
-    var program: String {
-        switch expression {
-        case .blocked: "claude · notch panel"
-        case .done: "codex · unit tests"
-        case .working: "claude · update guide"
-        }
-    }
-
-    var elapsedAtStart: Int {
-        switch expression {
-        case .blocked: 120
-        case .done: 12
-        case .working: 48
-        }
-    }
-}
-
 struct NotchView: View {
     @ObservedObject var model: NotchModel
     let expand: () -> Void
-    let focus: (PreviewAgent) -> Void
-    let dismiss: (PreviewAgent) -> Void
+    let focus: (PresentedAgent) -> Void
+    let dismiss: (PresentedAgent) -> Void
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let primary = model.agents.first, let layout = model.layout {
+            if let layout = model.layout,
+                let primaryExpression = model.state.avatar ?? model.state.agents.first?.status.avatarExpression
+            {
+                let primary = Expression(primaryExpression)
                 let surface = NotchSurface(
                     hasPhysicalNotch: layout.hasPhysicalNotch,
                     expansion: layout.expansion
@@ -90,18 +53,20 @@ struct NotchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private func compact(_ primary: PreviewAgent, layout: NotchLayout) -> some View {
+    private func compact(_ primary: Expression, layout: NotchLayout) -> some View {
         HStack(spacing: 0) {
             CapriAvatar(
-                expression: primary.expression,
+                expression: primary,
                 width: min(42, layout.topHeight * 4 / 3),
-                startedAt: primary.startedAt
+                startedAt: model.startedAt
             )
             .frame(width: 72)
             Spacer(minLength: layout.notchWidth)
             HStack(spacing: 5) {
                 ForEach(Expression.allCases, id: \.self) { expression in
-                    let count = model.agents.count { $0.expression == expression }
+                    let count = model.state.agents.count {
+                        !$0.isDismissed && $0.status.avatarExpression == expression.avatarExpression
+                    }
                     if count > 0 {
                         Text("\(expression.symbol) \(count)")
                             .foregroundStyle(expression.color)
@@ -117,16 +82,16 @@ struct NotchView: View {
         .onTapGesture(perform: expand)
     }
 
-    private func expanded(_ primary: PreviewAgent, layout: NotchLayout) -> some View {
+    private func expanded(_ primary: Expression, layout: NotchLayout) -> some View {
         HStack(spacing: 12) {
             VStack(spacing: 4) {
-                CapriAvatar(expression: primary.expression, width: 88, startedAt: primary.startedAt)
-                Text(primary.expression.title)
+                CapriAvatar(expression: primary, width: 88, startedAt: model.startedAt)
+                Text(primary.title)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(primary.expression.color)
+                    .foregroundStyle(primary.color)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .background(primary.expression.color.opacity(0.13), in: Capsule())
+                    .background(primary.color.opacity(0.13), in: Capsule())
             }
             .frame(width: 108)
             Rectangle()
@@ -135,8 +100,13 @@ struct NotchView: View {
                 .padding(.vertical, 6)
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(model.agents) { agent in
-                        AgentRow(agent: agent, focus: { focus(agent) }, dismiss: { dismiss(agent) })
+                    ForEach(model.state.agents) { agent in
+                        AgentRow(
+                            agent: agent,
+                            fallbackStartedAt: model.startedAt,
+                            focus: { focus(agent) },
+                            dismiss: { dismiss(agent) }
+                        )
                     }
                 }
             }
@@ -148,32 +118,50 @@ struct NotchView: View {
 }
 
 private struct AgentRow: View {
-    let agent: PreviewAgent
+    let agent: PresentedAgent
+    let fallbackStartedAt: Date
     let focus: () -> Void
     let dismiss: () -> Void
+
+    private var expression: Expression {
+        Expression(agent.status.avatarExpression ?? .working)
+    }
+
+    private var subtitle: String {
+        if agent.tabName.isEmpty {
+            return agent.programName
+        }
+        return "\(agent.programName) · \(agent.tabName)"
+    }
+
+    private var originDate: Date {
+        if let since = agent.since {
+            return Date(timeIntervalSince1970: since / 1000)
+        }
+        return fallbackStartedAt
+    }
 
     var body: some View {
         HStack(spacing: 8) {
             Button(action: focus) {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(agent.expression.color)
+                        .fill(expression.color)
                         .frame(width: 8, height: 8)
                         .frame(width: 16)
-                        .accessibilityLabel(agent.expression.title)
+                        .accessibilityLabel(expression.title)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(agent.space)
+                        Text(agent.spaceName)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
-                        Text(agent.program)
+                        Text(subtitle)
                             .font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.68))
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    TimelineView(.periodic(from: agent.startedAt, by: 1)) { context in
-                        let elapsed =
-                            agent.elapsedAtStart + Int(max(0, context.date.timeIntervalSince(agent.startedAt)))
+                    TimelineView(.periodic(from: originDate, by: 1)) { context in
+                        let elapsed = Int(max(0, context.date.timeIntervalSince(originDate)))
                         Text(elapsed < 60 ? "\(elapsed)s" : "\(elapsed / 60)m")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.56))
@@ -182,8 +170,8 @@ private struct AgentRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Focus \(agent.space)")
-            if agent.expression != .working {
+            .accessibilityLabel("Focus \(agent.spaceName)")
+            if agent.isDismissible {
                 Button(action: dismiss) {
                     Text("×")
                         .font(.system(size: 14))
@@ -192,7 +180,7 @@ private struct AgentRow: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.white.opacity(0.68))
-                .accessibilityLabel("Dismiss \(agent.space)")
+                .accessibilityLabel("Dismiss \(agent.spaceName)")
             } else {
                 Color.clear.frame(width: 20, height: 22)
             }

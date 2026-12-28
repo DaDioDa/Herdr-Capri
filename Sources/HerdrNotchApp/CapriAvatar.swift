@@ -1,3 +1,4 @@
+import HerdrNotchCore
 import ImageIO
 import SwiftUI
 
@@ -5,6 +6,22 @@ enum Expression: String, CaseIterable {
     case blocked
     case done
     case working
+
+    init(_ expression: AvatarExpression) {
+        switch expression {
+        case .blocked: self = .blocked
+        case .done: self = .done
+        case .working: self = .working
+        }
+    }
+
+    var avatarExpression: AvatarExpression {
+        switch self {
+        case .blocked: .blocked
+        case .done: .done
+        case .working: .working
+        }
+    }
 
     var title: String { rawValue.capitalized }
 

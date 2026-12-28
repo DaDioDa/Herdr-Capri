@@ -32,8 +32,9 @@ struct NotchLayout: Equatable {
 
 @MainActor
 final class NotchModel: ObservableObject {
-    @Published var agents: [PreviewAgent] = []
+    @Published var state = NotchState()
     @Published var layout: NotchLayout?
+    @Published var startedAt = Date.now
 }
 
 private final class NonActivatingPanel: NSPanel {
@@ -58,19 +59,17 @@ final class NotchPanelController {
         backing: .buffered,
         defer: true
     )
-    private var geometry: NotchController
-    private var mode = NotchMode.hidden
-    private var pointerEnteredAt: TimeInterval?
-    private var pointerLeftAt: TimeInterval?
+    private var controller: NotchController
     private var tickAt: TimeInterval?
     private var progress: CGFloat = 0
     private var expansion: CGFloat { progress * progress * (3 - 2 * progress) }
     private var timer: Timer?
     private var screens: [NotchScreen] = []
+    private var activePreview: Expression?
     var didDismissPreview: (() -> Void)?
 
     init(focusExecutor: any AgentFocusExecutor = MacOSHerdrFocusExecutor.make()) {
-        self.geometry = NotchController(focusExecutor: focusExecutor)
+        self.controller = NotchController(focusExecutor: focusExecutor)
         panel.title = "Herdr Notch"
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -95,26 +94,21 @@ final class NotchPanelController {
         updateScreens()
     }
 
+    func receive(_ snapshot: HerdrSnapshot) {
+        let now = ProcessInfo.processInfo.systemUptime
+        controller.receive(snapshot, at: now)
+        syncModel()
+        tick()
+    }
+
     func showPreview(_ expression: Expression?) {
-        timer?.invalidate()
-        timer = nil
-        pointerEnteredAt = nil
-        pointerLeftAt = nil
+        activePreview = expression
         tickAt = nil
         progress = 0
-
-        guard let expression else {
-            mode = .hidden
-            panel.alphaValue = 0
-            panel.ignoresMouseEvents = true
-            panel.orderOut(nil)
-            model.agents = []
-            model.layout = nil
-            return
-        }
-
-        mode = .compact
-        model.agents = [PreviewAgent(expression: expression, startedAt: .now)]
+        model.startedAt = .now
+        let now = ProcessInfo.processInfo.systemUptime
+        controller.setPreview(expression?.avatarExpression, at: now)
+        syncModel()
         tick()
     }
 
@@ -131,46 +125,78 @@ final class NotchPanelController {
                 auxiliaryTopRightArea: screen.auxiliaryTopRightArea
             )
         }
-        if mode != .hidden {
+        if controller.state.mode != .hidden {
             tick()
         }
     }
 
     private func expand() {
-        guard mode == .compact else { return }
-        mode = .expanded
-        pointerLeftAt = nil
+        let now = ProcessInfo.processInfo.systemUptime
+        controller.expand(at: now)
+        syncModel()
         tick()
     }
 
-    private func focus(_ agent: PreviewAgent) {
+    private func focus(_ agent: PresentedAgent) {
         let target = NotchAgentTarget(address: agent.address, isDismissed: agent.isDismissed)
-        mode = geometry.selectAgent(target, mode: mode)
-        pointerEnteredAt = nil
-        pointerLeftAt = nil
+        let nextMode = controller.selectAgent(target, mode: controller.state.mode)
+        if nextMode != .expanded {
+            controller.collapse(at: ProcessInfo.processInfo.systemUptime)
+        }
+        syncModel()
         tick()
     }
 
-    private func dismiss(_ agent: PreviewAgent) {
-        guard model.agents.contains(where: { $0.id == agent.id }) else { return }
-        didDismissPreview?()
+    private func dismiss(_ agent: PresentedAgent) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let hadPreview = activePreview != nil
+        controller.dismiss(agentAddress: agent.address, at: now)
+        if hadPreview && controller.state.mode == .hidden {
+            activePreview = nil
+            didDismissPreview?()
+            return
+        }
+        syncModel()
+        tick()
+    }
+
+    private func syncModel() {
+        if model.state != controller.state {
+            model.state = controller.state
+        }
     }
 
     private func tick() {
         timer?.invalidate()
         timer = nil
-        guard mode != .hidden else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
+        controller.tick(at: now)
+        syncModel()
+
+        let mode = controller.state.mode
+        guard mode != .hidden else {
+            progress = 0
+            tickAt = nil
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderOut(nil)
+            model.layout = nil
+            if controller.state.connection == .connected {
+                scheduleTick(after: 1.0)
+            }
+            return
+        }
+
         let pointer = NSEvent.mouseLocation
-        guard let target = geometry.update(screens: screens, pointer: pointer, mode: mode) else {
+        guard let target = controller.update(screens: screens, pointer: pointer, mode: mode) else {
             panel.ignoresMouseEvents = true
             panel.alphaValue = 0
             panel.orderOut(nil)
             model.layout = nil
             return
         }
-        var lockedGeometry = geometry
+        var lockedGeometry = controller
         let targetScreen = screens.filter { $0.id == target.screenID }
         guard
             let compact = lockedGeometry.update(screens: targetScreen, pointer: pointer, mode: .compact),
@@ -181,14 +207,17 @@ final class NotchPanelController {
         let priorLayout = NotchLayout(
             compact: compact, expanded: expanded, isExpanded: mode == .expanded, expansion: expansion)
         let isInside = priorLayout.contains(pointer, in: frame)
-        updateHover(isInside: isInside, now: now)
+        controller.setHovering(isInside, at: now)
+        controller.tick(at: now)
+        syncModel()
 
+        let currentMode = controller.state.mode
         let elapsed = now - (tickAt ?? now)
         let step = elapsed / 0.18
-        progress = mode == .expanded ? min(1, progress + step) : max(0, progress - step)
+        progress = currentMode == .expanded ? min(1, progress + step) : max(0, progress - step)
         tickAt = now
         let layout = NotchLayout(
-            compact: compact, expanded: expanded, isExpanded: mode == .expanded, expansion: expansion)
+            compact: compact, expanded: expanded, isExpanded: currentMode == .expanded, expansion: expansion)
         if model.layout != layout {
             model.layout = layout
         }
@@ -202,39 +231,17 @@ final class NotchPanelController {
         }
 
         let nearPanel = frame.insetBy(dx: -120, dy: -120).contains(pointer)
-        let isTransitioning = (mode == .expanded && expansion < 1) || (mode == .compact && expansion > 0)
+        let isTransitioning =
+            (currentMode == .expanded && expansion < 1) || (currentMode == .compact && expansion > 0)
         let interval: TimeInterval = isTransitioning ? 1.0 / 60 : (nearPanel ? 1.0 / 30 : 0.1)
+        scheduleTick(after: interval)
+    }
+
+    private func scheduleTick(after interval: TimeInterval) {
         let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
-    }
-
-    private func updateHover(isInside: Bool, now: TimeInterval) {
-        switch mode {
-        case .hidden:
-            break
-        case .compact:
-            if isInside {
-                pointerEnteredAt = pointerEnteredAt ?? now
-                if now - (pointerEnteredAt ?? now) >= 0.14 {
-                    mode = .expanded
-                    pointerLeftAt = nil
-                }
-            } else {
-                pointerEnteredAt = nil
-            }
-        case .expanded:
-            if isInside {
-                pointerLeftAt = nil
-            } else {
-                pointerLeftAt = pointerLeftAt ?? now
-                if now - (pointerLeftAt ?? now) >= 0.5 {
-                    mode = .compact
-                    pointerEnteredAt = nil
-                }
-            }
-        }
     }
 }

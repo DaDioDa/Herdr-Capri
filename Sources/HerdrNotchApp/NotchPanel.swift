@@ -109,9 +109,7 @@ final class NotchPanelController {
                 auxiliaryTopRightArea: screen.auxiliaryTopRightArea
             )
         }
-        if controller.state.mode != .hidden {
-            tick()
-        }
+        tick()
     }
 
     private func observeSystemActivity() {
@@ -246,16 +244,27 @@ final class NotchPanelController {
         controller.tick(at: now)
         syncModel()
 
-        let mode = controller.state.mode
-        guard mode != .hidden else {
-            handleHiddenMode()
-            return
+        let pointer = NSEvent.mouseLocation
+        var mode = controller.state.mode
+        if mode == .hidden {
+            guard let hiddenTarget = controller.update(screens: screens, pointer: pointer, mode: .hidden) else {
+                handleHiddenMode(target: nil, pointer: pointer)
+                return
+            }
+            let isInside = hiddenTarget.hitRect.contains(pointer)
+            controller.setHovering(isInside, at: now)
+            controller.tick(at: now)
+            syncModel()
+            mode = controller.state.mode
+            if mode == .hidden {
+                handleHiddenMode(target: hiddenTarget, pointer: pointer)
+                return
+            }
         }
 
         hideTimer?.invalidate()
         hideTimer = nil
 
-        let pointer = NSEvent.mouseLocation
         guard let target = controller.update(screens: screens, pointer: pointer, mode: mode) else {
             hidePanel()
             return
@@ -280,13 +289,15 @@ final class NotchPanelController {
         scheduleNextPoll(shouldExpand: shouldExpand, frame: frame, pointer: pointer)
     }
 
-    private func handleHiddenMode() {
+    private func handleHiddenMode(target: NotchPresentation?, pointer: CGPoint) {
         if panel.isVisible && model.geometry != nil {
             beginExitAnimation()
         } else {
             hidePanel()
         }
-        if controller.state.connection == .connected {
+        if let target {
+            scheduleNextPoll(shouldExpand: false, frame: target.hitRect, pointer: pointer)
+        } else if controller.state.connection == .connected {
             scheduleTick(after: 1.0)
         }
     }
@@ -319,6 +330,7 @@ final class NotchPanelController {
 
         let wasHidden = !panel.isVisible
         if wasHidden {
+            model.startedAt = .now
             model.isVisible = false
             model.isExpanded = false
             panel.alphaValue = 1

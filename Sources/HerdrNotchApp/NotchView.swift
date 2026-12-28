@@ -97,7 +97,7 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
             .offset(x: slideOffset)
             Spacer(minLength: geometry.notchWidth)
             HStack(spacing: 5) {
-                ForEach(AvatarExpression.allCases, id: \.self) { expression in
+                ForEach(AvatarExpression.summaryCases, id: \.self) { expression in
                     let count = state.activeCount(for: expression)
                     if count > 0 {
                         Text("\(expression.symbol) \(count)")
@@ -132,15 +132,22 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
                 .fill(.white.opacity(0.13))
                 .frame(width: 1)
                 .padding(.vertical, 6)
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(state.agents) { agent in
-                        AgentRow(
-                            agent: agent,
-                            originDate: agent.startedAt ?? startedAt,
-                            focus: { focus(agent) },
-                            dismiss: { dismiss(agent) }
-                        )
+            if state.agents.isEmpty {
+                Text(state.connection == .connected ? "No active agents" : "Waiting for Herdr")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.56))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(state.agents) { agent in
+                            AgentRow(
+                                agent: agent,
+                                originDate: agent.startedAt ?? startedAt,
+                                focus: { focus(agent) },
+                                dismiss: { dismiss(agent) }
+                            )
+                        }
                     }
                 }
             }

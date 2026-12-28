@@ -29,6 +29,7 @@ public enum AvatarExpression: String, Codable, Equatable, Hashable, Sendable, Ca
     case blocked
     case done
     case working
+    case idle
 }
 
 public enum BridgeConnection: Equatable, Sendable {

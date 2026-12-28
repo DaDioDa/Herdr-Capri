@@ -32,7 +32,8 @@ struct NotchControllerTests {
         let compact = controller.update(screens: [screen], pointer: .zero, mode: .compact)
         let expanded = controller.update(screens: [screen], pointer: .zero, mode: .expanded)
 
-        #expect(hidden?.hitRect.isNull == true)
+        #expect(hidden?.hitRect == hidden?.frame)
+        #expect(hidden?.hitRect.height == screen.topSafeAreaInset)
         #expect(compact?.frame.maxY == screen.frame.maxY)
         #expect(compact?.hitRect.height == screen.topSafeAreaInset)
         #expect(expanded?.frame.maxY == screen.frame.maxY)

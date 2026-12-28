@@ -47,7 +47,8 @@ struct NotchScreenGeometryTests {
         #expect(hidden?.hasPhysicalNotch == false)
         #expect(hidden?.notchWidth == 0)
         #expect(hidden?.frame.height == 0)
-        #expect(hidden?.hitRect.isNull == true)
+        #expect(hidden?.hitRect == CGRect(x: 2692, y: 1416, width: 200, height: 24))
+        #expect(hidden?.hitRect.minY == external.frame.maxY - external.menuBarHeight)
 
         #expect(compact?.hasPhysicalNotch == false)
         #expect(compact?.notchWidth == 0)

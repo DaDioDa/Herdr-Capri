@@ -8,7 +8,7 @@ struct CapriAvatar: View {
 
     var body: some View {
         TimelineView(.periodic(from: startedAt, by: 1.0 / CapriSprites.framesPerSecond)) { context in
-            if let frames = CapriSprites.frames[expression], frames.count == CapriSprites.frameCount {
+            if let frames = CapriSprites.frames[expression], !frames.isEmpty {
                 let elapsed = max(0, context.date.timeIntervalSince(startedAt))
                 let index = Int(elapsed * CapriSprites.framesPerSecond) % frames.count
                 Image(decorative: frames[index], scale: 1)

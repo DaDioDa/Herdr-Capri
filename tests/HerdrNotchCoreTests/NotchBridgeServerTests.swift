@@ -148,7 +148,7 @@ struct NotchBridgeServerTests {
         #expect(box.state.mode == .hidden)
         #expect(box.state.avatar == nil)
         let hiddenPresentation = try #require(box.presentation(screen: screen, pointer: pointer))
-        #expect(hiddenPresentation.hitRect == .null)
+        #expect(hiddenPresentation.hitRect == hiddenPresentation.frame)
     }
 
     @Test func invalidRequestsReturn4xxWithoutCorruptingCurrentAgentState() async throws {

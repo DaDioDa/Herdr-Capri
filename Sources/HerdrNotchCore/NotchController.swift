@@ -84,7 +84,7 @@ public struct NotchController: Sendable {
             previousStatuses = [:]
             focusedDoneFlashes = [:]
             dismissedTokens = [:]
-            if preview == nil {
+            if preview == nil && !isHovering {
                 isUserExpanded = false
                 hoverExpandAt = nil
                 hoverCollapseAt = nil
@@ -95,7 +95,7 @@ public struct NotchController: Sendable {
         }
         if let expandAt = hoverExpandAt, hasElapsed(expandAt, at: now) {
             hoverExpandAt = nil
-            if isHovering && state.mode == .compact {
+            if isHovering && (state.mode == .compact || state.mode == .hidden) {
                 isUserExpanded = true
                 hoverCollapseAt = nil
             }
@@ -110,7 +110,7 @@ public struct NotchController: Sendable {
     }
 
     public mutating func expand(at now: TimeInterval) {
-        guard state.mode == .compact else { return }
+        guard state.mode == .compact || state.mode == .hidden else { return }
         isUserExpanded = true
         hoverExpandAt = nil
         hoverCollapseAt = nil
@@ -128,7 +128,7 @@ public struct NotchController: Sendable {
         isHovering = hovering
         if hovering {
             hoverCollapseAt = nil
-            if state.mode == .compact && hoverExpandAt == nil {
+            if (state.mode == .compact || state.mode == .hidden) && hoverExpandAt == nil {
                 hoverExpandAt = now + Self.hoverEnterDelay
             }
         } else {
@@ -213,7 +213,7 @@ public struct NotchController: Sendable {
         now + Self.clockEpsilon >= deadline
     }
 
-    private static func previewAgent(for expression: AvatarExpression) -> PresentedAgent {
+    private static func previewAgent(for expression: AvatarExpression) -> PresentedAgent? {
         switch expression {
         case .blocked:
             PresentedAgent(
@@ -251,6 +251,8 @@ public struct NotchController: Sendable {
                 title: "update guide",
                 isDismissed: false
             )
+        case .idle:
+            nil
         }
     }
 
@@ -277,19 +279,23 @@ public struct NotchController: Sendable {
     private mutating func recomputeState(at now: TimeInterval) {
         let connection: BridgeConnection = latestSnapshot == nil ? .disconnected : .connected
         if let preview {
-            let agent = Self.previewAgent(for: preview)
+            let agents = Self.previewAgent(for: preview).map { [$0] } ?? []
             state = NotchState(
                 mode: isUserExpanded ? .expanded : .compact,
                 connection: connection,
                 avatar: preview,
                 showsBlockedCue: preview == .blocked,
-                agents: [agent]
+                agents: agents
             )
             return
         }
 
         guard let snapshot = latestSnapshot else {
-            state = NotchState(connection: .disconnected)
+            state = NotchState(
+                mode: isUserExpanded ? .expanded : .hidden,
+                connection: .disconnected,
+                avatar: isUserExpanded ? .idle : nil
+            )
             return
         }
         let activeSnapshots = snapshot.agents
@@ -322,15 +328,15 @@ public struct NotchController: Sendable {
         let alertable = activeSnapshots.filter {
             !isSuppressed($0, snapshot: snapshot, at: now) && !isDismissed($0)
         }
-        let avatar = alertable.first?.status.avatarExpression
         let mode: NotchMode
-        if isUserExpanded && !presented.isEmpty {
+        if isUserExpanded {
             mode = .expanded
         } else if alertable.isEmpty {
             mode = .hidden
         } else {
             mode = .compact
         }
+        let avatar = alertable.first?.status.avatarExpression ?? (mode == .expanded ? .idle : nil)
         state = NotchState(
             mode: mode,
             connection: connection,
@@ -408,11 +414,28 @@ public struct NotchController: Sendable {
             width: clampedWidth,
             height: clampedHeight
         )
+        let hitRect: CGRect
+        if mode == .hidden {
+            let hiddenHitWidth = min(hasNotch ? notchWidth : 200, screen.frame.width)
+            let hiddenHitHeight = min(topHeight, screen.frame.height)
+            let hiddenHitX = min(
+                max(center - hiddenHitWidth / 2, screen.frame.minX),
+                screen.frame.maxX - hiddenHitWidth
+            )
+            hitRect = CGRect(
+                x: hiddenHitX,
+                y: screen.frame.maxY - hiddenHitHeight,
+                width: hiddenHitWidth,
+                height: hiddenHitHeight
+            )
+        } else {
+            hitRect = frame
+        }
         return NotchPresentation(
             screenID: screen.id,
             hasPhysicalNotch: hasNotch,
             frame: frame,
-            hitRect: mode == .hidden ? .null : frame,
+            hitRect: hitRect,
             notchWidth: notchWidth,
             topHeight: topHeight
         )

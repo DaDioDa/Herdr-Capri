@@ -589,4 +589,121 @@ struct NotchStateMachineTests {
         #expect(controller.state.avatar == nil)
         #expect(controller.state.agents.isEmpty)
     }
+
+    @Test func hoveringHiddenWhenDisconnectedExpandsWithIdleAvatarAndCollapsesOnLeave() {
+        var controller = NotchController()
+
+        controller.setHovering(true, at: 1.0)
+        controller.tick(at: 1.13)
+        #expect(controller.state.mode == .hidden)
+        #expect(controller.state.avatar == nil)
+
+        controller.tick(at: 1.14)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.connection == .disconnected)
+        #expect(controller.state.avatar == .idle)
+        #expect(controller.state.agents.isEmpty)
+
+        controller.setHovering(false, at: 2.0)
+        controller.tick(at: 2.49)
+        #expect(controller.state.mode == .expanded)
+
+        controller.tick(at: 2.5)
+        #expect(controller.state.mode == .hidden)
+        #expect(controller.state.avatar == nil)
+    }
+
+    @Test func hoveringHiddenWhenAllAgentsIdleExpandsAndTransitionsToActiveAgent() {
+        var controller = NotchController()
+        let idleSnapshot = HerdrSnapshot(
+            sentAt: 1000,
+            window: HerdrWindow(active: false, visible: true),
+            focused: HerdrFocus(),
+            agents: [
+                AgentSnapshot(
+                    address: "a1",
+                    status: .idle,
+                    since: 1000,
+                    seq: 1,
+                    spaceName: "herdr-notch",
+                    tabName: "tab",
+                    programName: "claude",
+                    title: "idle",
+                    focused: false
+                )
+            ]
+        )
+        controller.receive(idleSnapshot, at: 1.0)
+        #expect(controller.state.mode == .hidden)
+
+        controller.setHovering(true, at: 2.0)
+        controller.tick(at: 2.14)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.connection == .connected)
+        #expect(controller.state.avatar == .idle)
+        #expect(controller.state.agents.isEmpty)
+
+        let workingSnapshot = HerdrSnapshot(
+            sentAt: 3000,
+            window: HerdrWindow(active: false, visible: true),
+            focused: HerdrFocus(),
+            agents: [idleSnapshot.agents[0].withStatus(.working)]
+        )
+        controller.receive(workingSnapshot, at: 3.0)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.avatar == .working)
+        #expect(controller.state.agents.count == 1)
+
+        controller.setHovering(false, at: 4.0)
+        controller.tick(at: 4.5)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.avatar == .working)
+    }
+
+    @Test func hoveringHiddenWhenAllAgentsDismissedShowsIdleAvatarAndDimmedRows() {
+        var controller = NotchController()
+        let blocked = HerdrSnapshot(
+            sentAt: 1000,
+            window: HerdrWindow(active: false, visible: true),
+            focused: HerdrFocus(),
+            agents: [
+                AgentSnapshot(
+                    address: "a1",
+                    status: .blocked,
+                    since: 1000,
+                    seq: 1,
+                    spaceName: "herdr-notch",
+                    tabName: "tab",
+                    programName: "claude",
+                    title: "waiting",
+                    focused: false
+                )
+            ]
+        )
+        controller.receive(blocked, at: 1.0)
+        controller.dismiss(agentAddress: "a1", at: 2.0)
+        #expect(controller.state.mode == .hidden)
+
+        controller.setHovering(true, at: 3.0)
+        controller.tick(at: 3.14)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.avatar == .idle)
+        #expect(controller.state.primaryAvatar == .idle)
+        #expect(controller.state.agents.count == 1)
+        #expect(controller.state.agents[0].isDismissed == true)
+    }
+
+    @Test func previewIdleStartsCompactWithEmptyAgentsAndExpands() {
+        var controller = NotchController()
+
+        controller.setPreview(.idle, at: 1.0)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.avatar == .idle)
+        #expect(controller.state.agents.isEmpty)
+
+        controller.expand(at: 2.0)
+        #expect(controller.state.mode == .expanded)
+        #expect(controller.state.avatar == .idle)
+        #expect(controller.state.agents.isEmpty)
+    }
 }

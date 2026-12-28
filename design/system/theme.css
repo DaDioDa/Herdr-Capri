@@ -1,0 +1,68 @@
+:root {
+  --doc-bg: #f5f4f0;
+  --doc-surface: #ffffff;
+  --doc-border: #e1ded7;
+  --doc-rule: #dedad1;
+  --doc-text: #1c1b18;
+  --doc-text-muted: #57534a;
+  --doc-text-subtle: #787368;
+  --doc-note-bg: #eeece6;
+  --doc-note-border: #d4cfc4;
+
+  --screen-wall-top: #d7e1ec;
+  --screen-wall-bottom: #c3d2e2;
+  --screen-menubar-bg: rgba(246, 248, 251, 0.82);
+  --screen-menubar-fg: #1d1e20;
+  --screen-frame-border: #b8c2ce;
+
+  --notch-bg: #000000;
+  --notch-row-bg: transparent;
+  --notch-row-hover: #1d2021;
+  --notch-divider: #282828;
+  --notch-border-subtle: rgba(235, 219, 178, 0.14);
+  --notch-dismiss-hover: #3c3836;
+
+  --fg-primary: #ebdbb2;
+  --fg-secondary: #bdae93;
+  --fg-muted: #928374;
+  --fg-dimmed: #887b6f;
+
+  --status-blocked: #fb4934;
+  --status-blocked-amber: #fabd2f;
+  --status-blocked-bg: rgba(251, 73, 52, 0.18);
+  --status-done: #b8bb26;
+  --status-done-bg: rgba(184, 187, 38, 0.18);
+  --status-working: #83a598;
+  --status-working-bg: rgba(131, 165, 152, 0.18);
+
+  --menu-bg: #262628;
+  --menu-border: rgba(255, 255, 255, 0.14);
+  --menu-fg: #f2f2f4;
+  --menu-fg-muted: #a1a1a8;
+  --menu-hover: #0a84ff;
+  --menu-hover-fg: #ffffff;
+  --menu-separator: rgba(255, 255, 255, 0.12);
+
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang TC", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "PingFang TC", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+  --radius-notch-bottom: 14px;
+  --radius-expanded-bottom: 22px;
+  --radius-pill: 17px;
+  --radius-row: 10px;
+  --radius-menu: 10px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --notch-height-compact: 34px;
+  --notch-hardware-width: 176px;
+  --notch-ear-width: 66px;
+  --notch-expanded-width: 424px;
+}

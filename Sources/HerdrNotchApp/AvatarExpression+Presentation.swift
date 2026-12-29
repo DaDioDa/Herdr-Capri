@@ -24,3 +24,13 @@ extension AvatarExpression {
         }
     }
 }
+
+extension ContextUsageLevel {
+    var color: Color {
+        switch self {
+        case .normal: .white.opacity(0.56)
+        case .warning: Color(red: 250 / 255, green: 189 / 255, blue: 47 / 255)
+        case .critical: Color(red: 251 / 255, green: 73 / 255, blue: 52 / 255)
+        }
+    }
+}

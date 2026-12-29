@@ -32,6 +32,22 @@ public enum AvatarExpression: String, Codable, Equatable, Hashable, Sendable, Ca
     case idle
 }
 
+public enum ContextUsageLevel: Equatable, Hashable, Sendable {
+    case normal
+    case warning
+    case critical
+
+    public init(percentage: Int) {
+        if percentage >= 20 {
+            self = .critical
+        } else if percentage >= 15 {
+            self = .warning
+        } else {
+            self = .normal
+        }
+    }
+}
+
 public enum BridgeConnection: Equatable, Sendable {
     case disconnected
     case connected
@@ -69,6 +85,7 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
     public let programName: String
     public let title: String
     public let focused: Bool
+    public let contextUsage: Int?
 
     public init(
         address: String,
@@ -79,7 +96,8 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
         tabName: String,
         programName: String,
         title: String,
-        focused: Bool
+        focused: Bool,
+        contextUsage: Int? = nil
     ) {
         self.address = address
         self.status = status
@@ -90,6 +108,7 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
         self.programName = programName
         self.title = title
         self.focused = focused
+        self.contextUsage = contextUsage
     }
 
     public func withStatus(_ status: AgentStatus) -> AgentSnapshot {
@@ -102,7 +121,8 @@ public struct AgentSnapshot: Codable, Equatable, Sendable {
             tabName: tabName,
             programName: programName,
             title: title,
-            focused: focused
+            focused: focused,
+            contextUsage: contextUsage
         )
     }
 }
@@ -136,6 +156,7 @@ public struct PresentedAgent: Equatable, Identifiable, Sendable {
     public let programName: String
     public let title: String
     public let isDismissed: Bool
+    public let contextUsage: Int?
 
     public var id: String { address }
     public var isDismissible: Bool {
@@ -155,7 +176,8 @@ public struct PresentedAgent: Equatable, Identifiable, Sendable {
             tabName: snapshot.tabName,
             programName: snapshot.programName,
             title: snapshot.title,
-            isDismissed: isDismissed
+            isDismissed: isDismissed,
+            contextUsage: snapshot.contextUsage
         )
     }
 
@@ -168,7 +190,8 @@ public struct PresentedAgent: Equatable, Identifiable, Sendable {
         tabName: String,
         programName: String,
         title: String,
-        isDismissed: Bool
+        isDismissed: Bool,
+        contextUsage: Int? = nil
     ) {
         self.address = address
         self.status = status
@@ -179,6 +202,7 @@ public struct PresentedAgent: Equatable, Identifiable, Sendable {
         self.programName = programName
         self.title = title
         self.isDismissed = isDismissed
+        self.contextUsage = contextUsage
     }
 }
 
@@ -187,6 +211,7 @@ public struct NotchState: Equatable, Sendable {
     public let connection: BridgeConnection
     public let avatar: AvatarExpression?
     public let showsBlockedCue: Bool
+    public let criticalContextCount: Int
     public let agents: [PresentedAgent]
 
     public var primaryAvatar: AvatarExpression? {
@@ -202,12 +227,14 @@ public struct NotchState: Equatable, Sendable {
         connection: BridgeConnection = .disconnected,
         avatar: AvatarExpression? = nil,
         showsBlockedCue: Bool = false,
+        criticalContextCount: Int = 0,
         agents: [PresentedAgent] = []
     ) {
         self.mode = mode
         self.connection = connection
         self.avatar = avatar
         self.showsBlockedCue = showsBlockedCue
+        self.criticalContextCount = criticalContextCount
         self.agents = agents
     }
 }

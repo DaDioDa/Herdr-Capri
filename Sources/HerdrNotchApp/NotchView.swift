@@ -105,8 +105,15 @@ private struct NotchAnimatedContent: View, @preconcurrency Animatable {
                             .accessibilityLabel("\(count) \(expression.title)")
                     }
                 }
+                if state.criticalContextCount > 0 {
+                    Text("▲ \(state.criticalContextCount)")
+                        .foregroundStyle(ContextUsageLevel.critical.color)
+                        .accessibilityLabel("\(state.criticalContextCount) high context usage")
+                }
             }
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
             .frame(width: 72)
             .offset(x: -slideOffset)
         }
@@ -198,6 +205,12 @@ private struct AgentRow: View {
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    if let contextUsage = agent.contextUsage {
+                        Text("\(contextUsage)%")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(ContextUsageLevel(percentage: contextUsage).color)
+                            .accessibilityLabel("Context usage \(contextUsage) percent")
+                    }
                     TimelineView(.periodic(from: originDate, by: 1)) { context in
                         let elapsed = Int(max(0, context.date.timeIntervalSince(originDate)))
                         Text(elapsed < 60 ? "\(elapsed)s" : "\(elapsed / 60)m")

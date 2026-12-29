@@ -236,6 +236,70 @@ struct NotchBridgeServerTests {
         #expect(box.state.connection == .disconnected)
     }
 
+    @Test func decodesContextUsageWhenPresentNullOrOmittedAndClassifiesLevels() async throws {
+        let box = LockedController()
+        let server = NotchBridgeServer(port: 0) { snapshot in
+            box.receive(snapshot, at: snapshot.sentAt / 1000)
+        }
+        let port = try await server.start()
+        defer { server.stop() }
+
+        let url = URL(string: "http://127.0.0.1:\(port)/state")!
+        let payload = """
+            {
+              "sentAt": 1000,
+              "window": { "active": false, "visible": true },
+              "focused": { "agent": null, "terminal": null, "space": null },
+              "agents": [
+                {
+                  "address": "local/t1",
+                  "status": "working",
+                  "since": 1000,
+                  "seq": 3,
+                  "spaceName": "notch",
+                  "tabName": "one",
+                  "programName": "claude",
+                  "title": "one",
+                  "focused": false,
+                  "contextUsage": 16
+                },
+                {
+                  "address": "local/t2",
+                  "status": "working",
+                  "since": 1000,
+                  "seq": 2,
+                  "spaceName": "notch",
+                  "tabName": "two",
+                  "programName": "codex",
+                  "title": "two",
+                  "focused": false,
+                  "contextUsage": null
+                },
+                {
+                  "address": "local/t3",
+                  "status": "working",
+                  "since": 1000,
+                  "seq": 1,
+                  "spaceName": "notch",
+                  "tabName": "three",
+                  "programName": "agy",
+                  "title": "three",
+                  "focused": false
+                }
+              ]
+            }
+            """
+        let response = try await post(url: url, body: Data(payload.utf8))
+        #expect(response.statusCode == 200)
+        #expect(box.state.agents.map(\.contextUsage) == [16, nil, nil])
+        #expect(ContextUsageLevel(percentage: 0) == .normal)
+        #expect(ContextUsageLevel(percentage: 14) == .normal)
+        #expect(ContextUsageLevel(percentage: 15) == .warning)
+        #expect(ContextUsageLevel(percentage: 19) == .warning)
+        #expect(ContextUsageLevel(percentage: 20) == .critical)
+        #expect(ContextUsageLevel(percentage: 100) == .critical)
+    }
+
     private func post(url: URL, body: Data) async throws -> HTTPURLResponse {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

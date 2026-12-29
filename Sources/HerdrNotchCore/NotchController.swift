@@ -337,11 +337,15 @@ public struct NotchController: Sendable {
             mode = .compact
         }
         let avatar = alertable.first?.status.avatarExpression ?? (mode == .expanded ? .idle : nil)
+        let criticalContextCount = alertable.count { agent in
+            agent.contextUsage.map { ContextUsageLevel(percentage: $0) == .critical } ?? false
+        }
         state = NotchState(
             mode: mode,
             connection: connection,
             avatar: avatar,
             showsBlockedCue: alertable.contains { $0.status == .blocked },
+            criticalContextCount: criticalContextCount,
             agents: presented
         )
     }

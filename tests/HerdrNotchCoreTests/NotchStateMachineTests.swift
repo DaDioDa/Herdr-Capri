@@ -706,4 +706,118 @@ struct NotchStateMachineTests {
         #expect(controller.state.avatar == .idle)
         #expect(controller.state.agents.isEmpty)
     }
+
+    @Test func criticalContextCountTracksAlertableAgentsAtOrAboveTwentyPercent() {
+        var controller = NotchController()
+        let mixed = HerdrSnapshot(
+            sentAt: 1000,
+            window: HerdrWindow(active: true, visible: true),
+            focused: HerdrFocus(agent: "a-focused-done", terminal: "a-focused-done", space: "sp"),
+            agents: [
+                AgentSnapshot(
+                    address: "a-working-critical",
+                    status: .working,
+                    since: 1000,
+                    seq: 1,
+                    spaceName: "notch",
+                    tabName: "work",
+                    programName: "claude",
+                    title: "work",
+                    focused: false,
+                    contextUsage: 20
+                ),
+                AgentSnapshot(
+                    address: "a-blocked-critical",
+                    status: .blocked,
+                    since: 1000,
+                    seq: 2,
+                    spaceName: "notch",
+                    tabName: "block",
+                    programName: "codex",
+                    title: "block",
+                    focused: false,
+                    contextUsage: 34
+                ),
+                AgentSnapshot(
+                    address: "a-working-warning",
+                    status: .working,
+                    since: 1000,
+                    seq: 3,
+                    spaceName: "notch",
+                    tabName: "warn",
+                    programName: "agy",
+                    title: "warn",
+                    focused: false,
+                    contextUsage: 19
+                ),
+                AgentSnapshot(
+                    address: "a-focused-done",
+                    status: .done,
+                    since: 1000,
+                    seq: 4,
+                    spaceName: "notch",
+                    tabName: "done",
+                    programName: "claude",
+                    title: "done",
+                    focused: true,
+                    contextUsage: 45
+                ),
+                AgentSnapshot(
+                    address: "a-idle-critical",
+                    status: .idle,
+                    since: 1000,
+                    seq: 5,
+                    spaceName: "notch",
+                    tabName: "idle",
+                    programName: "claude",
+                    title: "idle",
+                    focused: false,
+                    contextUsage: 80
+                )
+            ]
+        )
+
+        controller.receive(mixed, at: 1.0)
+        #expect(controller.state.mode == .compact)
+        #expect(controller.state.criticalContextCount == 2)
+
+        controller.dismiss(agentAddress: "a-blocked-critical", at: 2.0)
+        #expect(controller.state.criticalContextCount == 1)
+
+        let onlyIdleAndDismissed = HerdrSnapshot(
+            sentAt: 3000,
+            window: HerdrWindow(active: false, visible: true),
+            focused: HerdrFocus(),
+            agents: [
+                AgentSnapshot(
+                    address: "a-blocked-critical",
+                    status: .blocked,
+                    since: 1000,
+                    seq: 2,
+                    spaceName: "notch",
+                    tabName: "block",
+                    programName: "codex",
+                    title: "block",
+                    focused: false,
+                    contextUsage: 34
+                ),
+                AgentSnapshot(
+                    address: "a-idle-critical",
+                    status: .idle,
+                    since: 1000,
+                    seq: 5,
+                    spaceName: "notch",
+                    tabName: "idle",
+                    programName: "claude",
+                    title: "idle",
+                    focused: false,
+                    contextUsage: 80
+                )
+            ]
+        )
+
+        controller.receive(onlyIdleAndDismissed, at: 3.0)
+        #expect(controller.state.mode == .hidden)
+        #expect(controller.state.criticalContextCount == 0)
+    }
 }
